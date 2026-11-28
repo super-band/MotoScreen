@@ -24,10 +24,11 @@ class HandlebarTest {
         // 8-byte header + 2-byte payload; service type is big-endian in bytes 4..7.
         assertEquals(10, wire.size)
         assertEquals(2, (wire[0].toInt() and 0xff shl 8) or (wire[1].toInt() and 0xff))
-        assertEquals(0x00, wire[4].toInt() and 0xff)
-        assertEquals(0x00, wire[5].toInt() and 0xff)
-        assertEquals(0x68, wire[6].toInt() and 0xff)
-        assertEquals(0x08, wire[7].toInt() and 0xff)
+        val decodedType = ((wire[4].toInt() and 0xff) shl 24) or
+            ((wire[5].toInt() and 0xff) shl 16) or
+            ((wire[6].toInt() and 0xff) shl 8) or
+            (wire[7].toInt() and 0xff)
+        assertEquals(CarPlusProtocol.TOUCH_CAR_HARD_KEY_CODE, decodedType)
         assertEquals(0x0f.toByte(), wire[9])
     }
 

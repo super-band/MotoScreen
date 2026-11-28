@@ -198,50 +198,92 @@ internal class HandlebarController(
     fun start() {
         if (started) return
         started = true
-        val s = MediaSession(context, "QITOU Handlebar")
-        s.setFlags(
-            MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
-                MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
-        )
-        s.setCallback(callback)
-        s.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "QITOU")
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Handlebar")
-                .build(),
-        )
-        s.isActive = true
-        s.setPlaybackState(playbackState)
-        session = s
-
-        requestFocus()
-        pinnedVolume = safeVolume()
-        val observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) = onVolumeChanged()
-        }
-        volumeObserver = observer
-        context.contentResolver.registerContentObserver(
-            Settings.System.CONTENT_URI,
-            true,
-            observer,
-        )
-        handler.postDelayed(keepAlive, KEEP_ALIVE_MS)
         keyEventCount = 0
         volumeEventCount = 0
+        // Banner FIRST so a startup crash still leaves its trace in the log.
         val enabledGestures = HbGesture.entries.joinToString { "${it.id}=${HbMap.get(context, it).id}" }
         log(
-            "[BTN] ===== handlebar controller START (v0.10.12) =====",
+            "[BTN] ===== handlebar controller START (v0.10.12) thread=${Thread.currentThread().name} =====",
         )
         log(
             "[BTN] config enabled=${HbMap.isEnabled(context)} doubleTap=${HbMap.doubleTapMs(context)}ms " +
                 "longPress=${HbMap.longPressMs(context)}ms holds=${HbMap.holdsEnabled(context)}",
         )
         log("[BTN] map: $enabledGestures")
+        logBluetoothState()
         log(
             "[BTN] REQUIREMENT: phone must be Bluetooth-paired to bike (AVRCP). " +
                 "Buttons travel over Bluetooth, NOT the PXC/WiFi video link. " +
                 "Watch for [BTN] AVRCP KEY / VOLUME lines below when pressing handlebar buttons.",
         )
+        // MediaSession MUST be built on a Looper thread. onReady runs on the decoder
+        // output thread (no Looper) — building it there throws
+        // "Handler.<init> ... Looper.mQueue on a null object reference" and the whole
+        // startup used to vanish silently. Post to main instead.
+        handler.post { initOnMainThread() }
+    }
+
+    private fun initOnMainThread() {
+        if (!started) return
+        try {
+            val s = MediaSession(context, "QITOU Handlebar")
+            s.setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
+            )
+            s.setCallback(callback)
+            s.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "QITOU")
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Handlebar")
+                    .build(),
+            )
+            s.isActive = true
+            s.setPlaybackState(playbackState)
+            session = s
+            log("[BTN] MediaSession active (main thread) — ready for AVRCP keys")
+
+            requestFocus()
+            pinnedVolume = safeVolume()
+            val observer = object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) = onVolumeChanged()
+            }
+            volumeObserver = observer
+            context.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                observer,
+            )
+            handler.postDelayed(keepAlive, KEEP_ALIVE_MS)
+            log("[BTN] volume observer registered — capture fully armed")
+        } catch (error: Throwable) {
+            log("[BTN] INIT FAILED: ${error.javaClass.simpleName}: ${error.message}")
+            log(
+                "[BTN] stack: " + error.stackTrace.take(4).joinToString(" | ") {
+                    "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
+                },
+            )
+        }
+    }
+
+    private fun logBluetoothState() {
+        val line = runCatching {
+            val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+            when {
+                adapter == null -> "[BTN] bluetooth: NO ADAPTER"
+                !adapter.isEnabled -> "[BTN] bluetooth: OFF — enable Bluetooth + pair to bike (AVRCP needs it)"
+                else -> {
+                    val bonded = try {
+                        adapter.bondedDevices
+                    } catch (_: SecurityException) {
+                        emptySet()
+                    }
+                    val names = bonded.joinToString { it.name ?: "?" }.ifEmpty { "none" }
+                    "[BTN] bluetooth: ON bonded=${bonded.size} [$names]"
+                }
+            }
+        }.getOrElse { "[BTN] bluetooth: state unavailable (${it.message})" }
+        log(line)
     }
 
     fun stop() {

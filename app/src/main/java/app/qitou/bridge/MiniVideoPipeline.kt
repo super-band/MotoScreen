@@ -47,7 +47,8 @@ class MiniVideoPipeline(
         // display. Rotate portrait streams a quarter-turn so the content fills the landscape
         // bike canvas (and the fullscreen view) instead of a thin letterboxed strip.
         compositor.setSourceCropRegion(0f, 0f, 1f, 1f)
-        compositor.setSourceRotation(if (height > width) 1 else 0)
+        // Upstream (open-cfmoto) renders the source as-is with no rotation; match its direction.
+        compositor.setSourceRotation(0)
         MiniState.setSourceSize(width, height)
         log("[MINI] source size updated to ${width}x$height")
     }

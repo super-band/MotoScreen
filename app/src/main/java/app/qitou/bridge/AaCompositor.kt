@@ -245,6 +245,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 canvasW = cw; canvasH = ch; srcW = sw; srcH = sh; fitMode = fit
                 safeInsets = insets
                 computeViewport()
+                computePreviewRect()
                 computeBikePreviewRect()
                 log("[COMPOSITOR] output set canvas=${cw}x$ch src=${sw}x$sh fit=$fit → draw rect=${vpW}x$vpH @($vpX,$vpY)")
                 if (hasContent) safeDrawFrame("bike output")
@@ -259,6 +260,7 @@ class AaCompositor(private val log: (String) -> Unit) {
             fitMode = fit
             safeInsets = insets
             computeViewport()
+            computePreviewRect()
             log(
                 "[COMPOSITOR] layout fit=$fit insets=${insets.summary()} " +
                     "draw rect=${vpW}x$vpH @($vpX,$vpY)",
@@ -390,23 +392,22 @@ class AaCompositor(private val log: (String) -> Unit) {
     }
 
     /**
-     * Aspect-fit the AA source into the preview surface ([previewW]x[previewH]). Uses the *usable*
-     * area (coded frame minus match-aspect margins, i.e. scaled by [cropU]/[cropV]) so the in-app
-     * Dash view matches what the compositor actually samples and isn't stretched.
+     * Preview viewport follows the user's [fitMode], same as the bike canvas. Previously it was
+     * always aspect-fit, so a portrait source in a landscape preview left black bars on both sides
+     * even when the bike output was STRETCH/FILL. Touch mapping uses the same rect below.
      */
     private fun computePreviewRect() {
         if (previewW == 0 || previewH == 0 || bufW == 0 || bufH == 0) return
-        val effW = bufW * cropU
-        val effH = bufH * cropV
-        val srcAspect = if (sourceRotation % 2 == 1) effH / effW else effW / effH
-        val viewAspect = previewW.toFloat() / previewH
-        if (srcAspect < viewAspect) {           // source narrower → fit height, bars left/right
-            ppH = previewH; ppW = Math.round(previewH * srcAspect)
-        } else {                                // source wider → fit width, bars top/bottom
-            ppW = previewW; ppH = Math.round(previewW / srcAspect)
-        }
-        ppX = (previewW - ppW) / 2
-        ppY = (previewH - ppH) / 2
+        val rect = previewRectFor(previewW, previewH)
+        ppX = rect.x; ppY = rect.y; ppW = rect.width; ppH = rect.height
+    }
+
+    private fun previewRectFor(viewW: Int, viewH: Int): ViewportRect {
+        val rawW = Math.round(bufW * cropU).coerceAtLeast(1)
+        val rawH = Math.round(bufH * cropV).coerceAtLeast(1)
+        val effW = if (sourceRotation % 2 == 1) rawH else rawW
+        val effH = if (sourceRotation % 2 == 1) rawW else rawH
+        return computeScreenViewport(viewW, viewH, effW, effH, fitMode)
     }
 
     private fun computeBikePreviewRect() {
@@ -467,22 +468,12 @@ class AaCompositor(private val log: (String) -> Unit) {
      */
     fun mapPreviewToSource(x: Float, y: Float, viewW: Int, viewH: Int): Pair<Int, Int>? {
         if (viewW <= 0 || viewH <= 0 || bufW == 0 || bufH == 0) return null
-        val effW = bufW * cropU
-        val effH = bufH * cropV
-        if (effW <= 0f || effH <= 0f) return null
-        val srcAspect = if (sourceRotation % 2 == 1) effH / effW else effW / effH
-        val viewAspect = viewW.toFloat() / viewH
-        val dw: Float
-        val dh: Float
-        if (srcAspect < viewAspect) {
-            dh = viewH.toFloat(); dw = dh * srcAspect
-        } else {
-            dw = viewW.toFloat(); dh = dw / srcAspect
-        }
-        val left = (viewW - dw) / 2f
-        val top = (viewH - dh) / 2f
-        if (x < left || x >= left + dw || y < top || y >= top + dh) return null
-        return unrotateToSource((x - left) / dw, (y - top) / dh)
+        val rect = previewRectFor(viewW, viewH)
+        if (rect.width <= 0 || rect.height <= 0) return null
+        val rx = x - rect.x
+        val ry = y - rect.y
+        if (rx < 0f || ry < 0f || rx >= rect.width || ry >= rect.height) return null
+        return unrotateToSource(rx / rect.width, ry / rect.height)
     }
 
     /**

@@ -143,7 +143,20 @@ class CarPlusBridgeService : Service() {
             return
         }
 
-        receiver = CarPlusVideoReceiver(
+        val displayProfile = VehicleDisplayProfileStore.load(applicationContext)
+        val sourceRequest = displayProfile.sourceRequest
+
+        receiver = createReceiver(input, sourceRequest).also {
+            MiniRuntime.receiver = it
+            it.start()
+        }
+    }
+
+    private fun createReceiver(
+        input: android.view.Surface,
+        source: CarlifeSourceResolution,
+    ): CarPlusVideoReceiver {
+        return CarPlusVideoReceiver(
             context = applicationContext,
             surface = input,
             log = {
@@ -156,8 +169,8 @@ class CarPlusBridgeService : Service() {
                     }
                 }
             },
-            requestedWidth = 1280,
-            requestedHeight = 480,
+            requestedWidth = source.width,
+            requestedHeight = source.height,
             requestedFps = 30,
             onVideoSize = { w, h ->
                 MiniState.log("[MINI] CarLife stream ${w}x$h")
@@ -174,7 +187,14 @@ class CarPlusBridgeService : Service() {
                     )
                     if (motoLink?.isRunning != true) {
                         runCatching { motoLink?.stop() }
-                        motoLink = MotoLink(applicationContext, pipe, MiniState::log).also { it.start() }
+                        motoLink = MotoLink(
+                            applicationContext,
+                            pipeline ?: return@onReady,
+                            MiniState::log,
+                            onCarLifeSourceChanged = {
+                                restartReceiverForSource(it, "bike reported canvas")
+                            },
+                        ).also { it.start() }
                     }
                     MiniState.update("CarLife 画面已接收 · 正在连接 MotoPlay")
                     MiniState.setCar("CarLife 画面已接收 · 800×384", Stage.OK)
@@ -190,9 +210,35 @@ class CarPlusBridgeService : Service() {
             onAudioPacket = { isTts, pcm, rate, channels ->
                 audioPlayer?.write(isTts, pcm, rate, channels)
             },
-        ).also {
-            MiniRuntime.receiver = it
-            it.start()
+        )
+    }
+
+    /**
+     * 车机上报分辨率同步后重建 CarLife 接收会话，让源分辨率按车机真实画布重新协商。
+     * 只在视频已就绪且目标分辨率与当前流不一致时执行，避免与首次连接互相打断。
+     */
+    private fun restartReceiverForSource(source: CarlifeSourceResolution, reason: String) {
+        main.post {
+            val pipe = pipeline
+            val input = pipe?.decoderInputSurface
+            if (!MiniState.serviceActive || pipe == null || input == null) return@post
+            if (!videoLive ||
+                (MiniState.sourceWidth == source.width && MiniState.sourceHeight == source.height)
+            ) {
+                MiniState.log(
+                    "[CAR+] source ${source.label} saved; current stream already matches ($reason)",
+                )
+                return@post
+            }
+            MiniState.log("[CAR+] applying CarLife source ${source.label} ($reason)")
+            MiniState.update("正在按车机分辨率 ${source.label} 重新协商画面")
+            updateNotification("正在适配车机分辨率 ${source.label}", "适配中")
+            videoLive = false
+            runCatching { receiver?.stop() }
+            receiver = createReceiver(input, source).also {
+                MiniRuntime.receiver = it
+                it.start()
+            }
         }
     }
 

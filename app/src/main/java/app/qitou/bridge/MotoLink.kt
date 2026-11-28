@@ -31,6 +31,7 @@ class MotoLink(
     private val context: Context,
     private val pipeline: MiniVideoPipeline,
     private val log: (String) -> Unit,
+    private val onCarLifeSourceChanged: (CarlifeSourceResolution) -> Unit = {},
 ) {
     private val running = java.util.concurrent.atomic.AtomicBoolean(false)
     private val clients = java.util.Collections.synchronizedList(ArrayList<Socket>())
@@ -269,6 +270,7 @@ class MotoLink(
                 PxcFrame.CMD_CHECK_SN -> replyCheckSn(frame, out)
                 PxcFrame.CMD_QUERY_SPEED -> PxcFrame(PxcFrame.CMD_QUERY_SPEED_RLY, ByteArray(0)).write(out)
                 PxcFrame.CMD_HEARTBEAT -> PxcFrame(PxcFrame.CMD_HEARTBEAT_ACK, ByteArray(0)).write(out)
+                PxcFrame.CMD_HEARTBEAT_ACK -> Unit
                 PxcFrame.CMD_HU_TIME_SYNC -> {
                     PxcFrame(PxcFrame.CMD_HU_TIME_SYNC_ACK, TimeAck.ack(frame.payload)).write(out)
                 }
@@ -358,10 +360,16 @@ class MotoLink(
     private fun handleMedia(cmd: Int, body: ByteArray, out: OutputStream) {
         when (cmd) {
             16 -> {
-                val b = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)
-                val width = if (body.size >= 2) b.getShort(0).toInt() and 0xffff else 800
-                val height = if (body.size >= 4) b.getShort(2).toInt() and 0xffff else 384
+                val config = PxcCaptureConfigurationParser.parse(body)
                 captureSeen = true
+                // 车机分辨率同步（上游 0.18.1）：把车机上报画布记入 profile 并作为 CarLife
+                // 源分辨率申请。减去仪表条高度（450MT 底部 80px 为仪表覆盖层），让源画面
+                // 恰好等于可视区域、FIT 后 1:1 铺满。
+                val sourceChanged = VehicleDisplayProfileStore.applyReportedCanvasToSource(
+                    context,
+                    config.width,
+                    (config.height - 80).coerceAtLeast(240),
+                )
                 pipeline.configureBikeCanvas(
                     800,
                     384,
@@ -369,12 +377,19 @@ class MotoLink(
                     CanvasInsets(bottom = 80),
                 )
                 val reply = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
-                reply.putInt(0, 2)
-                reply.putShort(4, width.toShort())
-                reply.putShort(6, height.toShort())
-                reply.put(8, if (body.size >= 30) body[29] else 0)
+                reply.putInt(0, config.encoder)
+                reply.putShort(4, config.width.toShort())
+                reply.putShort(6, config.height.toShort())
+                reply.put(8, config.extensionFlag.toByte())
                 req(out, 17, reply.array())
-                log("[PXC] capture ${width}x$height")
+                log(
+                    "[PXC] capture ${config.width}x${config.height}@${config.fps} " +
+                        "encoder=${config.encoder} extension=${config.extensionFlag} " +
+                        "sourceSync=${if (sourceChanged) "changed" else "unchanged"}",
+                )
+                if (sourceChanged) {
+                    onCarLifeSourceChanged(VehicleDisplayProfileStore.load(context).sourceRequest)
+                }
             }
             48 -> req(out, 49, ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(0, 3).putInt(4, 1).array())

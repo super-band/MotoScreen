@@ -285,6 +285,13 @@ class MiniVideoPipeline(
                 }
                 setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 900_000L)
                 setInteger(MediaFormat.KEY_LATENCY, 1)
+                // No B-frames: the bike pulls frames one-way and cannot reorder.
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                // Keep SPS/PPS attached to sync frames so a late joiner or an IDR
+                // request after a drop recovers without a separate config buffer.
+                runCatching {
+                    setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+                }
             }
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = codec.createInputSurface()
@@ -315,12 +322,15 @@ class MiniVideoPipeline(
                         val bytes = ByteArray(info.size)
                         buffer.get(bytes)
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                            codecConfig = bytes
+                            codecConfig = normalizeAnnexB(bytes)
                         } else {
                             val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
                             if (!awaitKeyframe || key) {
                                 if (key) awaitKeyframe = false
-                                val accessUnit = if (key && codecConfig != null) codecConfig!! + bytes else bytes
+                                val config = codecConfig
+                                val accessUnit = normalizeAnnexB(
+                                    if (key && config != null) config + bytes else bytes,
+                                )
                                 if (!frames.offerLast(accessUnit)) {
                                     frames.pollFirst()
                                     frames.offerLast(accessUnit)
@@ -355,5 +365,46 @@ class MiniVideoPipeline(
         }
         codec = null
         inputSurface = null
+    }
+
+    /**
+     * Normalize an encoded access unit to Annex-B start codes (00 00 00 01).
+     * Some encoders emit length-prefixed (AVCC) NAL units — the bike's decoder
+     * expects Annex-B, so convert when needed and pass data through untouched
+     * when it is already Annex-B or unparseable.
+     */
+    private fun normalizeAnnexB(data: ByteArray): ByteArray {
+        if (hasAnnexBStartCode(data)) return data
+        var offset = 0
+        val output = java.io.ByteArrayOutputStream(data.size + 16)
+        while (offset < data.size) {
+            if (offset + 4 > data.size) return data
+            val length =
+                ((data[offset].toInt() and 0xff) shl 24) or
+                    ((data[offset + 1].toInt() and 0xff) shl 16) or
+                    ((data[offset + 2].toInt() and 0xff) shl 8) or
+                    (data[offset + 3].toInt() and 0xff)
+            offset += 4
+            if (length <= 0 || offset + length > data.size) return data
+            output.write(byteArrayOf(0, 0, 0, 1))
+            output.write(data, offset, length)
+            offset += length
+        }
+        return output.toByteArray()
+    }
+
+    private fun hasAnnexBStartCode(data: ByteArray): Boolean {
+        var index = 0
+        while (index + 3 < data.size) {
+            if (data[index] == 0.toByte() &&
+                data[index + 1] == 0.toByte() &&
+                (data[index + 2] == 1.toByte() ||
+                    (data[index + 2] == 0.toByte() && data[index + 3] == 1.toByte()))
+            ) {
+                return true
+            }
+            index++
+        }
+        return false
     }
 }

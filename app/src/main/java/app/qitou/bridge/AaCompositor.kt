@@ -177,7 +177,9 @@ class AaCompositor(private val log: (String) -> Unit) {
                 cropOffsetV = 0f
                 surfaceTexture = SurfaceTexture(textureId)
                 surfaceTexture.setDefaultBufferSize(bufW, bufH)
-                surfaceTexture.setOnFrameAvailableListener({ handler.post { onFrame() } }, handler)
+                // The listener already runs on the GL handler. Posting it again queues stale
+                // updateTexImage calls behind surface/layout work when the decoder runs at 60fps.
+                surfaceTexture.setOnFrameAvailableListener({ onFrame() }, handler)
                 inputSurface = Surface(surfaceTexture)
                 handler.postDelayed(keepAlive, KEEPALIVE_TICK_MS)
                 val kind = if (mirrorBuf) "mirror capture" else "AA decoder"

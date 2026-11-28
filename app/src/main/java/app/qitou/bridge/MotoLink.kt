@@ -41,8 +41,10 @@ class MotoLink(
     private val phoneUuid = UUID.randomUUID().toString()
     private val cycleLock = Any()
     private val rearming = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val consecutiveBindFailures = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var network: Network? = null
     @Volatile private var localIp: Inet4Address? = null
+    @Volatile private var lastBindFailurePort: Int? = null
     @Volatile private var bikeAddrs: List<Inet4Address> = emptyList()
     @Volatile private var lastKnownBike: Inet4Address? = null
     @Volatile private var lastScanAt = 0L
@@ -70,8 +72,14 @@ class MotoLink(
                 supervisor()
             } catch (error: Exception) {
                 log("[PXC] start failed: ${error.javaClass.simpleName}: ${error.message}")
-                MiniState.update("PXC 启动失败")
-                MiniState.setPxc("PXC 启动失败", Stage.ERROR)
+                val failedPort = lastBindFailurePort
+                if (error is java.net.BindException && failedPort != null) {
+                    MiniState.update("PXC 端口 $failedPort 被占用，正在退避重试")
+                    MiniState.setPxc("PXC 端口 $failedPort 被占用，将退避重试", Stage.ERROR)
+                } else {
+                    MiniState.update("PXC 启动失败")
+                    MiniState.setPxc("PXC 启动失败", Stage.ERROR)
+                }
                 synchronized(cycleLock) { closeBikeConnections() }
                 supervisor()
             }
@@ -136,11 +144,34 @@ class MotoLink(
     private fun listen() {
         val ip = localIp ?: return
         for (port in LISTEN_PORTS) {
-            val server = ServerSocket().apply {
-                reuseAddress = true
-                bind(InetSocketAddress(ip, port), 50)
+            val server = try {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    log("[PXC] bind attempt :$port on ${ip.hostAddress}")
+                    bind(InetSocketAddress(ip, port), 50)
+                }
+            } catch (error: Exception) {
+                val attempts = if (error is java.net.BindException) {
+                    consecutiveBindFailures.incrementAndGet()
+                } else {
+                    consecutiveBindFailures.get()
+                }
+                log(
+                    "[PXC] bind failed :$port on ${ip.hostAddress} " +
+                        "attempt=$attempts retry=${error.javaClass.simpleName}: " +
+                        (error.message ?: "no message"),
+                )
+                if (error is java.net.BindException) {
+                    lastBindFailurePort = port
+                    MiniState.setPxc("PXC 端口 $port 被占用，正在退避重试", Stage.ERROR)
+                    MiniState.update("PXC 端口 $port 被占用，正在检查占用方")
+                    PxcPortDiagnostics.describe(context, port).forEach { line -> log(line) }
+                }
+                closeBikeConnections()
+                throw error
             }
             servers += server
+            log("[PXC] bound :$port on ${ip.hostAddress}")
             thread(name = "pw-accept-$port", isDaemon = true) {
                 while (running.get()) {
                     val socket = try {
@@ -174,6 +205,8 @@ class MotoLink(
                 }
             }
         }
+        consecutiveBindFailures.set(0)
+        lastBindFailurePort = null
         log("[PXC] listening ${LISTEN_PORTS.joinToString()} on ${ip.hostAddress}")
         MiniState.setPxc("等待车机连接", Stage.WAIT)
     }
@@ -479,14 +512,26 @@ class MotoLink(
         if (!running.get() || !rearming.compareAndSet(false, true)) return
         thread(name = "pxc-rearm", isDaemon = true) {
             try {
-                log("[PXC] re-arm: $reason")
-                MiniState.setPxc("车机链路重连：$reason", Stage.WAIT)
+                val retryDelay = rearmDelay(delayMs)
+                val bindFailures = consecutiveBindFailures.get()
+                log(
+                    "[PXC] re-arm: $reason; waiting=${retryDelay}ms " +
+                        "bindFailures=$bindFailures",
+                )
+                MiniState.setPxc(
+                    if (bindFailures > 0) {
+                        "PXC 端口重试 · 等待 ${retryDelay / 1_000} 秒"
+                    } else {
+                        "车机链路重连：$reason"
+                    },
+                    if (bindFailures > 0) Stage.ERROR else Stage.WAIT,
+                )
                 synchronized(cycleLock) {
                     closeBikeConnections()
                     captureSeen = false
                     frames = 0
                     lastPullAt = 0
-                    Thread.sleep(delayMs)
+                    Thread.sleep(retryDelay)
                     if (!running.get()) return@synchronized
                     if (!bindActiveBikeNetwork()) {
                         MiniState.setPxc("等待车机 Wi-Fi", Stage.WAIT)
@@ -497,10 +542,30 @@ class MotoLink(
                 }
             } catch (error: Exception) {
                 log("[PXC] re-arm failed: ${error.javaClass.simpleName}: ${error.message}")
+                if (error is java.net.BindException) {
+                    val failedPort = lastBindFailurePort
+                    MiniState.setPxc(
+                        if (failedPort != null) {
+                            "PXC 端口 $failedPort 仍被占用，稍后重试"
+                        } else {
+                            "PXC 端口仍被占用，稍后重试"
+                        },
+                        Stage.ERROR,
+                    )
+                }
             } finally {
                 rearming.set(false)
             }
         }
+    }
+
+    /** Port-bind failures back off exponentially so a stolen port does not spin the CPU. */
+    private fun rearmDelay(baseDelayMs: Long): Long {
+        val failures = consecutiveBindFailures.get()
+        if (failures <= 0) return baseDelayMs
+        val exponent = (failures - 1).coerceAtMost(4)
+        return (baseDelayMs.coerceAtLeast(1_000L) shl exponent)
+            .coerceAtMost(MAX_REARM_DELAY_MS)
     }
 
     private fun closeBikeConnections() {
@@ -545,6 +610,7 @@ class MotoLink(
         const val PORT_MEDIA = 10921
         const val PORT_CTRL = 10922
         const val PORT_PROBE = 10930
+        private const val MAX_REARM_DELAY_MS = 15_000L
         private val LISTEN_PORTS = intArrayOf(PORT_DATA, PORT_MEDIA, PORT_CTRL)
     }
 }

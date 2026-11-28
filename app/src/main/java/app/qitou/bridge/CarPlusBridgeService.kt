@@ -212,7 +212,7 @@ class CarPlusBridgeService : Service() {
                     pipeline?.configureBikeCanvas(
                         800,
                         384,
-                        ScreenFit.FIT,
+                        ScreenFit.STRETCH,
                         CanvasInsets(bottom = 80),
                     )
                     if (motoLink?.isRunning != true) {

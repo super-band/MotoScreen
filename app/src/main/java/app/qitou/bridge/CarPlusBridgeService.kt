@@ -187,14 +187,17 @@ class CarPlusBridgeService : Service() {
                     )
                     if (motoLink?.isRunning != true) {
                         runCatching { motoLink?.stop() }
-                        motoLink = MotoLink(
-                            applicationContext,
-                            pipeline ?: return@onReady,
-                            MiniState::log,
-                            onCarLifeSourceChanged = {
-                                restartReceiverForSource(it, "bike reported canvas")
-                            },
-                        ).also { it.start() }
+                        val activePipeline = pipeline
+                        if (activePipeline != null) {
+                            motoLink = MotoLink(
+                                applicationContext,
+                                activePipeline,
+                                MiniState::log,
+                                onCarLifeSourceChanged = {
+                                    restartReceiverForSource(it, "bike reported canvas")
+                                },
+                            ).also { it.start() }
+                        }
                     }
                     MiniState.update("CarLife 画面已接收 · 正在连接 MotoPlay")
                     MiniState.setCar("CarLife 画面已接收 · 800×384", Stage.OK)
@@ -232,7 +235,7 @@ class CarPlusBridgeService : Service() {
             }
             MiniState.log("[CAR+] applying CarLife source ${source.label} ($reason)")
             MiniState.update("正在按车机分辨率 ${source.label} 重新协商画面")
-            updateNotification("正在适配车机分辨率 ${source.label}", "适配中")
+            updateNotification("正在适配车机分辨率 ${source.label}")
             videoLive = false
             runCatching { receiver?.stop() }
             receiver = createReceiver(input, source).also {

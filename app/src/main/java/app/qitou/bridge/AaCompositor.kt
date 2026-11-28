@@ -204,7 +204,8 @@ class AaCompositor(private val log: (String) -> Unit) {
                 if (canvasW > 0 && canvasH > 0) {
                     srcW = cw; srcH = ch
                     computeViewport()
-                    log("[COMPOSITOR] capture size → ${cw}x$ch → draw rect=${vpW}x$vpH @($vpX,$vpY)")                    if (hasContent) safeDrawFrame("capture resize")
+                    log("[COMPOSITOR] capture size → ${cw}x$ch → draw rect=${vpW}x$vpH @($vpX,$vpY)")
+                    if (hasContent) safeDrawFrame("capture resize")
                 }
             } catch (e: Exception) {
                 log("[COMPOSITOR] updateCaptureSize failed: $e")
@@ -246,7 +247,8 @@ class AaCompositor(private val log: (String) -> Unit) {
                 computeViewport()
                 computePreviewRect()
                 computeBikePreviewRect()
-                log("[COMPOSITOR] output set canvas=${cw}x$ch src=${sw}x$sh fit=$fit → draw rect=${vpW}x$vpH @($vpX,$vpY)")                if (hasContent) safeDrawFrame("bike output")
+                log("[COMPOSITOR] output set canvas=${cw}x$ch src=${sw}x$sh fit=$fit → draw rect=${vpW}x$vpH @($vpX,$vpY)")
+                if (hasContent) safeDrawFrame("bike output")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setOutput failed: $e")
             }
@@ -262,7 +264,8 @@ class AaCompositor(private val log: (String) -> Unit) {
             log(
                 "[COMPOSITOR] layout fit=$fit insets=${insets.summary()} " +
                     "draw rect=${vpW}x$vpH @($vpX,$vpY)",
-            )            if (hasContent) safeDrawFrame("layout update")
+            )
+            if (hasContent) safeDrawFrame("layout update")
         }
     }
 
@@ -289,7 +292,8 @@ class AaCompositor(private val log: (String) -> Unit) {
                 previewSurface = created
                 previewW = w; previewH = h
                 computePreviewRect()
-                log("[COMPOSITOR] preview attached ${w}x$h → draw rect=${ppW}x$ppH @($ppX,$ppY)")                if (hasContent) safeDrawFrame("preview attach")
+                log("[COMPOSITOR] preview attached ${w}x$h → draw rect=${ppW}x$ppH @($ppX,$ppY)")
+                if (hasContent) safeDrawFrame("preview attach")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setPreview failed: $e")
             }
@@ -349,7 +353,8 @@ class AaCompositor(private val log: (String) -> Unit) {
                 bikePreviewW = w
                 bikePreviewH = h
                 computeBikePreviewRect()
-                log("[COMPOSITOR] bike preview attached ${w}x$h → canvas rect=${bpW}x$bpH @($bpX,$bpY)")                if (hasContent) safeDrawFrame("bike preview attach")
+                log("[COMPOSITOR] bike preview attached ${w}x$h → canvas rect=${bpW}x$bpH @($bpX,$bpY)")
+                if (hasContent) safeDrawFrame("bike preview attach")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setBikePreview failed: $e")
             }

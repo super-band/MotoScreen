@@ -18,7 +18,7 @@ enum class DisplayScaleMode(
 
     companion object {
         fun fromStorage(value: String?): DisplayScaleMode =
-            entries.firstOrNull { it.storageValue == value } ?: STRETCH
+            entries.firstOrNull { it.storageValue == value } ?: FIT
     }
 }
 
@@ -75,7 +75,7 @@ object LocalCarLifeDisplay {
 }
 
 data class VehicleDisplayProfile(
-    val mode: DisplayScaleMode = DisplayScaleMode.STRETCH,
+    val mode: DisplayScaleMode = DisplayScaleMode.FIT,
     val insets: CanvasInsets = CanvasInsets(),
     val customWidth: Int = 0,
     val customHeight: Int = 0,

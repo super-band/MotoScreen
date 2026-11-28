@@ -108,7 +108,7 @@ class AaCompositor(private val log: (String) -> Unit) {
     @Volatile private var vpY = 0
     @Volatile private var vpW = 0
     @Volatile private var vpH = 0
-    @Volatile private var fitMode: ScreenFit = ScreenFit.STRETCH
+    @Volatile private var fitMode: ScreenFit = ScreenFit.FIT
     @Volatile private var safeInsets: CanvasInsets = CanvasInsets()
 
     private val texMatrix = FloatArray(16)
@@ -204,9 +204,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 if (canvasW > 0 && canvasH > 0) {
                     srcW = cw; srcH = ch
                     computeViewport()
-                    log("[COMPOSITOR] capture size → ${cw}x$ch → draw rect=${vpW}x$vpH @($vpX,$vpY)")
-                    logDiagnostics("capture resize")
-                    if (hasContent) safeDrawFrame("capture resize")
+                    log("[COMPOSITOR] capture size → ${cw}x$ch → draw rect=${vpW}x$vpH @($vpX,$vpY)")                    if (hasContent) safeDrawFrame("capture resize")
                 }
             } catch (e: Exception) {
                 log("[COMPOSITOR] updateCaptureSize failed: $e")
@@ -248,9 +246,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 computeViewport()
                 computePreviewRect()
                 computeBikePreviewRect()
-                log("[COMPOSITOR] output set canvas=${cw}x$ch src=${sw}x$sh fit=$fit → draw rect=${vpW}x$vpH @($vpX,$vpY)")
-                logDiagnostics("bike output set")
-                if (hasContent) safeDrawFrame("bike output")
+                log("[COMPOSITOR] output set canvas=${cw}x$ch src=${sw}x$sh fit=$fit → draw rect=${vpW}x$vpH @($vpX,$vpY)")                if (hasContent) safeDrawFrame("bike output")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setOutput failed: $e")
             }
@@ -266,9 +262,7 @@ class AaCompositor(private val log: (String) -> Unit) {
             log(
                 "[COMPOSITOR] layout fit=$fit insets=${insets.summary()} " +
                     "draw rect=${vpW}x$vpH @($vpX,$vpY)",
-            )
-            logDiagnostics("layout update")
-            if (hasContent) safeDrawFrame("layout update")
+            )            if (hasContent) safeDrawFrame("layout update")
         }
     }
 
@@ -295,9 +289,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 previewSurface = created
                 previewW = w; previewH = h
                 computePreviewRect()
-                log("[COMPOSITOR] preview attached ${w}x$h → draw rect=${ppW}x$ppH @($ppX,$ppY)")
-                logDiagnostics("phone preview attach")
-                if (hasContent) safeDrawFrame("preview attach")
+                log("[COMPOSITOR] preview attached ${w}x$h → draw rect=${ppW}x$ppH @($ppX,$ppY)")                if (hasContent) safeDrawFrame("preview attach")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setPreview failed: $e")
             }
@@ -357,9 +349,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 bikePreviewW = w
                 bikePreviewH = h
                 computeBikePreviewRect()
-                log("[COMPOSITOR] bike preview attached ${w}x$h → canvas rect=${bpW}x$bpH @($bpX,$bpY)")
-                logDiagnostics("bike preview attach")
-                if (hasContent) safeDrawFrame("bike preview attach")
+                log("[COMPOSITOR] bike preview attached ${w}x$h → canvas rect=${bpW}x$bpH @($bpX,$bpY)")                if (hasContent) safeDrawFrame("bike preview attach")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setBikePreview failed: $e")
             }
@@ -430,24 +420,6 @@ class AaCompositor(private val log: (String) -> Unit) {
         }
         bpX = (bikePreviewW - bpW) / 2
         bpY = (bikePreviewH - bpH) / 2
-    }
-
-    /**
-     * One-line, complete picture of what the bike and the in-app/fullscreen preview actually get.
-     * Called on the GL thread after every layout/source change so a support log can be diffed
-     * against the real car screen without guessing.
-     */
-    private fun logDiagnostics(reason: String) {
-        log(
-            "[DIAG] $reason src=${bufW}x${bufH} coded=${srcW}x${srcH} " +
-                "crop=${cropU},${cropV}@(${cropOffsetU},${cropOffsetV}) " +
-                "rot=${sourceRotation * 90} fit=$fitMode " +
-                "canvas=${canvasW}x${canvasH} insets=${safeInsets.summary()} " +
-                "bikeRect=${vpW}x${vpH}@(${vpX},${vpY}) " +
-                "phoneRect=${ppW}x${ppH}@(${ppX},${ppY}) " +
-                "bikeView=${bikePreviewW}x${bikePreviewH} " +
-                "bikeCanvasRect=${bpW}x${bpH}@(${bpX},${bpY})",
-        )
     }
 
     /**
@@ -534,47 +506,6 @@ class AaCompositor(private val log: (String) -> Unit) {
             computePreviewRect()
             computeViewport()
             if (hasContent) safeDrawFrame("source crop")
-        }
-    }
-
-    /**
-     * Sample an arbitrary sub-rectangle of the coded frame. Fractions are in image space with the
-     * origin at the frame's top-left (v=0 top). Used to zoom onto the content block when a sender
-     * pads its UI inside a larger black frame (Xiaomi CarWith portrait quirk). Reset with (0,0,1,1).
-     */
-    fun setSourceCropRegion(x0: Float, y0: Float, x1: Float, y1: Float) {
-        handler.post {
-            val rx0 = x0.coerceIn(0f, 1f)
-            val ry0 = y0.coerceIn(0f, 1f)
-            val rx1 = x1.coerceIn(rx0 + 0.05f, 1f)
-            val ry1 = y1.coerceIn(ry0 + 0.05f, 1f)
-            cropU = rx1 - rx0
-            cropV = ry1 - ry0
-            cropOffsetU = rx0
-            cropOffsetV = ry0
-            computePreviewRect()
-            computeViewport()
-            log("[COMPOSITOR] source crop region → ($rx0,$ry0)-($rx1,$ry1)")
-            logDiagnostics("source crop")
-            if (hasContent) safeDrawFrame("source crop region")
-        }
-    }
-
-    /**
-     * Rotate the source by [quarterTurns] * 90° clockwise while compositing. Auto-set by
-     * [app.qitou.bridge.MiniVideoPipeline.updateSourceSize] for portrait streams so the phone
-     * screen fills the landscape canvas. Touch mappings invert the rotation.
-     */
-    fun setSourceRotation(quarterTurns: Int) {
-        handler.post {
-            val q = ((quarterTurns % 4) + 4) % 4
-            if (sourceRotation == q) return@post
-            sourceRotation = q
-            computePreviewRect()
-            computeViewport()
-            log("[COMPOSITOR] source rotation → ${q * 90}°")
-            logDiagnostics("source rotation")
-            if (hasContent) safeDrawFrame("source rotation")
         }
     }
 

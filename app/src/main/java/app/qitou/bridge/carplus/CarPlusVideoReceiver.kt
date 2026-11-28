@@ -458,7 +458,7 @@ class CarPlusVideoReceiver(
                 if (!running.get() || sessionDown.get()) return@thread
                 log(
                     "[CAR+] feature config sent: I_FRAME_INTERVAL=20 CONNECT_TYPE=5 " +
-                        "DISABLE_RESOLUTION_OPTION=0 CONTENT_ENCRYPTION=0 MEDIA_LYRIC_SUPPORT=1",
+                        "DISABLE_RESOLUTION_OPTION=1 CONTENT_ENCRYPTION=0 MEDIA_LYRIC_SUPPORT=1",
                 )
                 send(CarPlusProtocol.HU_FEATURE_CONFIG, CarPlusProtocol.featureConfig())
                 val deadline = SystemClock.elapsedRealtime() + 3_000

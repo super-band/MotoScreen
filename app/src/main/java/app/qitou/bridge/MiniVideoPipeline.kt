@@ -43,16 +43,8 @@ class MiniVideoPipeline(
         sourceWidth = width
         sourceHeight = height
         compositor.updateCaptureSize(width, height)
-        // Full-content car test build: keep the sender's own orientation and let STRETCH fill
-        // the landscape canvas. All geometry is logged by AaCompositor [DIAG] lines.
-        compositor.setSourceCropRegion(0f, 0f, 1f, 1f)
-        compositor.setSourceRotation(0)
         MiniState.setSourceSize(width, height)
-        log("[MINI] source size updated to ${width}x$height rot=0 crop=full fit=STRETCH")
-    }
-
-    fun setSourceCropRegion(x0: Float, y0: Float, x1: Float, y1: Float) {
-        compositor.setSourceCropRegion(x0, y0, x1, y1)
+        log("[MINI] source size updated to ${width}x$height")
     }
 
     /** Map a phone-preview touch point to source-pixel coordinates (crop aware). */
@@ -63,7 +55,7 @@ class MiniVideoPipeline(
     fun configureBikeCanvas(
         width: Int = 800,
         height: Int = 386,
-        fit: ScreenFit = ScreenFit.STRETCH,
+        fit: ScreenFit = ScreenFit.FIT,
         insets: CanvasInsets = CanvasInsets(),
         fps: Int = 30,
     ) {

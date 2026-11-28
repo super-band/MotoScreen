@@ -421,7 +421,7 @@ class MotoLink(
                 pipeline.configureBikeCanvas(
                     800,
                     384,
-                    ScreenFit.STRETCH,
+                    ScreenFit.FIT,
                     CanvasInsets(bottom = 80),
                 )
                 val reply = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)

@@ -2850,8 +2850,9 @@ class MiniActivity : ComponentActivity() {
         /** Force the mirrored phone UI into landscape while a cast session is running. */
         fun setCastLandscape(active: Boolean) {
             castLandscape = active
-            activeInstance?.runOnUiThread {
-                requestedOrientation = if (active)
+            val activity = activeInstance ?: return
+            activity.runOnUiThread {
+                activity.requestedOrientation = if (active)
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else
                     ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

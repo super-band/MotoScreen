@@ -43,12 +43,11 @@ class MiniVideoPipeline(
         sourceWidth = width
         sourceHeight = height
         compositor.updateCaptureSize(width, height)
-        // Xiaomi CarWith is a phone-screen mirror: its stream is always the portrait phone
-        // display. Rotate portrait streams a quarter-turn so the content fills the landscape
-        // bike canvas (and the fullscreen view) instead of a thin letterboxed strip.
+        // Experiment 1: the phone-side UI is forced to landscape while casting, so the
+        // CarWith mirror buffer holds a quarter-turned landscape UI. Rotate it back when
+        // compositing so the bike sees an upright, full-width landscape picture.
         compositor.setSourceCropRegion(0f, 0f, 1f, 1f)
-        // Upstream (open-cfmoto) renders the source as-is with no rotation; match its direction.
-        compositor.setSourceRotation(0)
+        compositor.setSourceRotation(if (height > width) 1 else 0)
         MiniState.setSourceSize(width, height)
         log("[MINI] source size updated to ${width}x$height")
     }

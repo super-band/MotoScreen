@@ -95,6 +95,8 @@ class CarPlusBridgeService : Service() {
         }
         startForeground(NOTIFICATION_ID, notification("${Brand.CHINESE_NAME}正在等待画面"))
         MiniState.serviceActive = true
+        MiniActivity.setCastLandscape(true)
+        MiniState.log("[ORIENT] cast landscape UI forced")
         acquireLocks()
         sourceOnly = intent?.getBooleanExtra(EXTRA_SOURCE_ONLY, false) == true
         localCarLife = sourceOnly && intent?.getBooleanExtra(EXTRA_LOCAL_CARLIFE, false) == true
@@ -336,6 +338,8 @@ class CarPlusBridgeService : Service() {
         displayListener = null
         MiniState.running = false
         MiniState.serviceActive = false
+        MiniActivity.setCastLandscape(false)
+        MiniState.log("[ORIENT] cast landscape UI released")
         MiniState.update("已停止", 0)
         stopHandlebar()
         try {

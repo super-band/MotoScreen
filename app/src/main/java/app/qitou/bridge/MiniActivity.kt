@@ -3,6 +3,7 @@ package app.qitou.bridge
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
@@ -142,6 +143,8 @@ class MiniActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = this
+        applyCastOrientation()
         CarAppTheme.prepare(this)
         MiniState.attach(applicationContext)
         AudioVolumeStore.attach(applicationContext)
@@ -179,6 +182,8 @@ class MiniActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activeInstance = this
+        applyCastOrientation()
         MiniState.listener = { runOnUiThread(::render) }
         syncPreviewForTab()
         render()
@@ -192,9 +197,17 @@ class MiniActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         MiniState.listener = null
         detachBikePreview()
         super.onDestroy()
+    }
+
+    private fun applyCastOrientation() {
+        requestedOrientation = if (castLandscape)
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -2830,6 +2843,21 @@ class MiniActivity : ComponentActivity() {
     companion object {
         const val ACTION_RECONNECT = "app.qitou.bridge.RECONNECT"
         const val EXTRA_RECONNECT = "reconnect"
+
+        @Volatile private var castLandscape = false
+        private var activeInstance: MiniActivity? = null
+
+        /** Force the mirrored phone UI into landscape while a cast session is running. */
+        fun setCastLandscape(active: Boolean) {
+            castLandscape = active
+            activeInstance?.runOnUiThread {
+                requestedOrientation = if (active)
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+
         private const val REQUEST_QR = 303
         private const val APP_PREFS = "qitou_app"
         private const val KEY_INITIAL_PERMISSIONS_SHOWN = "initial_permissions_shown"

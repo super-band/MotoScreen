@@ -798,6 +798,19 @@ class MiniActivity : ComponentActivity() {
                 "项目源码、更新记录和功能建议均在 GitHub 维护。\n" +
                 "欢迎提交 Issue 或 Pull Request。",
         ), linearParams(bottom = 8))
+        val appInfo = packageManager.getApplicationInfo(packageName, 0)
+        val buildKind = if (
+            (appInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        ) "debug" else "release"
+        root.addView(infoCard(
+            "包信息",
+            "包名：$packageName\n" +
+                "版本：${versionLabel().removePrefix("版本 ")}\n" +
+                "构建类型：$buildKind\n" +
+                "最低系统：Android ${appInfo.minSdkVersion}（API ${appInfo.minSdkVersion}）\n" +
+                "目标 SDK：API ${appInfo.targetSdkVersion}\n" +
+                "架构：${Build.SUPPORTED_ABIS.joinToString()}",
+        ), linearParams(bottom = 8))
         root.addView(secondaryButton("打开 GitHub 项目") {
             openExternalUrl("https://github.com/super-band/QITOU-MI")
         }, linearParams(height = 48, bottom = 4))

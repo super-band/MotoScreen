@@ -405,7 +405,7 @@ class MotoLink(
         }
     }
 
-    /** 480-high panels (450SR / 150SC-F) need a smaller dashboard strip than the 384-high CF450. */
+    /** 480-high panels (450SR / 150SC-F) use a 40px strip; CF450 384-high keeps 80px. */
     private fun motoplayBottomInset(canvasH: Int): Int = when {
         canvasH >= 480 -> 40
         canvasH >= 384 -> 80

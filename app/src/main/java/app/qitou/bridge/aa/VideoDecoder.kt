@@ -429,7 +429,13 @@ class VideoDecoder {
             } catch (e: Exception) {
                 if (running) {
                     consecutiveErrors++
-                    AaLog.w("Codec exception in output thread (attempt $consecutiveErrors): ${e.message}")
+                    AaLog.w(
+                        "Codec exception in output thread (attempt $consecutiveErrors): " +
+                            "${e.javaClass.name}: ${e.message} | " +
+                            e.stackTrace.take(5).joinToString(" <- ") {
+                                "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
+                            },
+                    )
                     if (consecutiveErrors >= 3) {
                         AaLog.e("Too many consecutive exceptions in output thread. Forcing restart.")
                         scheduleRestart("sync_consecutive_errors")

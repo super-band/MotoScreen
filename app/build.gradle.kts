@@ -35,8 +35,8 @@ android {
         applicationId = "app.qitou.bridge"
         minSdk = 29
         targetSdk = 36
-        versionCode = 39
-        versionName = "0.10.14"
+        versionCode = 40
+        versionName = "0.10.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

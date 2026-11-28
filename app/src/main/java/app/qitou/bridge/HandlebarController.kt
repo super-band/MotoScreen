@@ -131,6 +131,7 @@ internal class HandlebarController(
     private var pinnedVolume: Int? = null
     @Volatile private var keyEventCount = 0
     @Volatile private var volumeEventCount = 0
+    @Volatile private var keepAliveTicks = 0
 
     private data class HeldState(var downAt: Long, var longFired: Boolean)
 
@@ -151,9 +152,18 @@ internal class HandlebarController(
             }
             // Log every incoming key the first time / on DOWN; throttle key-repeat spam.
             if (channel == null) {
-                log("[BTN] AVRCP KEY (unmapped): code=${key.keyCode} (${keyName(key.keyCode)}) action=$actionName repeat=${key.repeatCount}")
+                // Unmapped: dump everything so a new pod keycode can be identified from the log.
+                log(
+                    "[BTN] AVRCP KEY (unmapped): code=${key.keyCode} (${keyName(key.keyCode)}) " +
+                        "action=$actionName repeat=${key.repeatCount} scan=${key.scanCode} " +
+                        "meta=${key.metaState} device=${key.deviceId} source=${key.source} " +
+                        "flags=${key.flags} time=${key.eventTime}",
+                )
             } else if (key.repeatCount <= 1 && (key.action == KeyEvent.ACTION_UP || key.action == KeyEvent.ACTION_DOWN)) {
-                log("[BTN] AVRCP KEY: code=${key.keyCode} (${keyName(key.keyCode)}) action=$actionName repeat=${key.repeatCount} channel=$channel")
+                log(
+                    "[BTN] AVRCP KEY: code=${key.keyCode} (${keyName(key.keyCode)}) action=$actionName " +
+                        "repeat=${key.repeatCount} channel=$channel scan=${key.scanCode} device=${key.deviceId}",
+                )
             }
             when (key.action) {
                 KeyEvent.ACTION_DOWN -> onKeyDown(key.keyCode, key.repeatCount)
@@ -184,6 +194,14 @@ internal class HandlebarController(
     }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val name = when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> "GAIN"
+            AudioManager.AUDIOFOCUS_LOSS -> "LOSS"
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> "LOSS_TRANSIENT"
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> "LOSS_DUCK"
+            else -> "CHANGE_$change"
+        }
+        log("[BTN] audio focus → $name")
         if (change == AudioManager.AUDIOFOCUS_GAIN) pinnedVolume = safeVolume()
     }
 
@@ -191,6 +209,16 @@ internal class HandlebarController(
         override fun run() {
             if (!started) return
             activateSession()
+            keepAliveTicks++
+            // Heartbeat every ~30s: proves capture is armed even when no key arrives,
+            // so "no AVRCP KEY lines" is distinguishable from "capture never started".
+            if (keepAliveTicks % 8 == 0) {
+                log(
+                    "[BTN] heartbeat #$keepAliveTicks: sessionActive=${session?.isActive} " +
+                        "keyEvents=$keyEventCount volumeEvents=$volumeEventCount " +
+                        "(${if (keyEventCount + volumeEventCount == 0) "still waiting for AVRCP input — check Bluetooth pairing" else "receiving input"})",
+                )
+            }
             handler.postDelayed(this, KEEP_ALIVE_MS)
         }
     }
@@ -200,6 +228,7 @@ internal class HandlebarController(
         started = true
         keyEventCount = 0
         volumeEventCount = 0
+        keepAliveTicks = 0
         // Banner FIRST so a startup crash still leaves its trace in the log.
         val enabledGestures = HbGesture.entries.joinToString { "${it.id}=${HbMap.get(context, it).id}" }
         log(

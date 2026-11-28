@@ -272,12 +272,20 @@ class CarPlusBridgeService : Service() {
 
     /** 把语义动作翻译成 CarLife 命令；硬键优先，语音走 0x10066。 */
     private fun dispatchHandlebar(action: HbAction) {
-        val command = HandlebarDispatch.commandOf(action) ?: return
+        val command = HandlebarDispatch.commandOf(action)
+        if (command == null) {
+            MiniState.log("[BTN] dispatch: action=${action.id} maps to NONE — dropped")
+            return
+        }
         val active = receiver
         if (active == null) {
             MiniState.log("[BTN] no active receiver — action ${action.id} dropped")
             return
         }
+        MiniState.log(
+            "[BTN] dispatch: action=${action.id} kind=${command.kind} " +
+                "code=0x${command.code.toString(16)} → receiver",
+        )
         when (command.kind) {
             HandlebarDispatch.Command.Kind.HARD_KEY ->
                 active.sendHardKey(command.code)

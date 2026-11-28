@@ -42,6 +42,8 @@ class MotoLink(
     private val cycleLock = Any()
     private val rearming = java.util.concurrent.atomic.AtomicBoolean(false)
     private val consecutiveBindFailures = java.util.concurrent.atomic.AtomicInteger(0)
+    private val unknownCtrlCmds = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val unknownMediaCmds = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     @Volatile private var network: Network? = null
     @Volatile private var localIp: Inet4Address? = null
     @Volatile private var lastBindFailurePort: Int? = null
@@ -310,6 +312,19 @@ class MotoLink(
                 PxcFrame.CMD_HU_QUERY_TIME -> {
                     PxcFrame(PxcFrame.CMD_HU_QUERY_TIME_ACK, ByteArray(0)).write(out)
                 }
+                else -> {
+                    // Unknown bike→phone command: must be visible — handlebar keys may ride
+                    // on an unlisted cmd. Log the first few occurrences per type with payload.
+                    val count = unknownCtrlCmds.merge(frame.cmd, 1) { a, b -> a + b } ?: 1
+                    if (count <= 3) {
+                        val head = frame.payload.take(24)
+                            .joinToString(" ") { "%02x".format(it.toInt() and 0xff) }
+                        log(
+                            "[PXC] unknown ctrl cmd ${frame.cmdHex()} (${frame.payload.size} bytes) " +
+                                "head=$head ${if (count == 1) "" else "(x$count)"}",
+                        )
+                    }
+                }
             }
         }
     }
@@ -448,6 +463,18 @@ class MotoLink(
                     frames++
                     MiniState.update("正在投送 · ${frames} 帧")
                     MiniState.setPxc("投送中 · ${frames} 帧", Stage.OK)
+                }
+            }
+            else -> {
+                // Unknown bike→phone media command: keep visible for button/key hunting.
+                val count = unknownMediaCmds.merge(cmd, 1) { a, b -> a + b } ?: 1
+                if (count <= 3) {
+                    val head = body.take(24)
+                        .joinToString(" ") { "%02x".format(it.toInt() and 0xff) }
+                    log(
+                        "[PXC] unknown media cmd $cmd (${body.size} bytes) " +
+                            "head=$head ${if (count == 1) "" else "(x$count)"}",
+                    )
                 }
             }
         }

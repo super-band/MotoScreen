@@ -85,6 +85,14 @@ class AaCompositor(private val log: (String) -> Unit) {
     @Volatile private var cropV = 1f
     @Volatile private var cropOffsetU = 0f
     @Volatile private var cropOffsetV = 0f
+
+    /**
+     * Quarter-turns (0..3) applied to the source when compositing. A phone-mirror sender
+     * (Xiaomi CarWith) always encodes the portrait phone screen (e.g. 480x1280); rotating it
+     * 90° makes the content fill the landscape bike canvas instead of a thin letterboxed strip.
+     */
+    @Volatile private var sourceRotation = 0
+    @Volatile private var uRotate = 0
     private lateinit var surfaceTexture: SurfaceTexture
 
     /** Where the AA decoder renders. Valid after [start]. */
@@ -386,7 +394,9 @@ class AaCompositor(private val log: (String) -> Unit) {
      */
     private fun computePreviewRect() {
         if (previewW == 0 || previewH == 0 || bufW == 0 || bufH == 0) return
-        val srcAspect = (bufW * cropU) / (bufH * cropV)
+        val effW = bufW * cropU
+        val effH = bufH * cropV
+        val srcAspect = if (sourceRotation % 2 == 1) effH / effW else effW / effH
         val viewAspect = previewW.toFloat() / previewH
         if (srcAspect < viewAspect) {           // source narrower → fit height, bars left/right
             ppH = previewH; ppW = Math.round(previewH * srcAspect)
@@ -428,8 +438,23 @@ class AaCompositor(private val log: (String) -> Unit) {
         val rx = cx - vpX
         val ry = cy - vpY
         if (rx < 0 || ry < 0 || rx >= vpW || ry >= vpH) return null
-        val sx = (cropOffsetU * srcW + rx * (srcW * cropU) / vpW).toInt().coerceIn(0, srcW - 1)
-        val sy = (cropOffsetV * srcH + ry * (srcH * cropV) / vpH).toInt().coerceIn(0, srcH - 1)
+        return unrotateToSource(rx.toFloat() / vpW, ry.toFloat() / vpH)
+    }
+
+    /**
+     * Map display fractions ([du],[dv] ∈ [0,1], top-left origin) of the fitted content rect to
+     * source pixels, inverting the quarter-turn applied while compositing.
+     */
+    private fun unrotateToSource(du: Float, dv: Float): Pair<Int, Int>? {
+        if (bufW == 0 || bufH == 0) return null
+        val effW = bufW * cropU
+        val effH = bufH * cropV
+        val rotated = sourceRotation % 2 == 1
+        // 90° CW: display (du,dv) shows source (dv, 1-du) of the cropped region.
+        val cu = if (rotated) dv else du
+        val cv = if (rotated) 1f - du else dv
+        val sx = (cropOffsetU * bufW + cu * effW).toInt().coerceIn(0, bufW - 1)
+        val sy = (cropOffsetV * bufH + cv * effH).toInt().coerceIn(0, bufH - 1)
         return sx to sy
     }
 
@@ -443,7 +468,7 @@ class AaCompositor(private val log: (String) -> Unit) {
         val effW = bufW * cropU
         val effH = bufH * cropV
         if (effW <= 0f || effH <= 0f) return null
-        val srcAspect = effW / effH
+        val srcAspect = if (sourceRotation % 2 == 1) effH / effW else effW / effH
         val viewAspect = viewW.toFloat() / viewH
         val dw: Float
         val dh: Float
@@ -455,9 +480,7 @@ class AaCompositor(private val log: (String) -> Unit) {
         val left = (viewW - dw) / 2f
         val top = (viewH - dh) / 2f
         if (x < left || x >= left + dw || y < top || y >= top + dh) return null
-        val sx = (cropOffsetU * bufW + (x - left) * effW / dw).toInt().coerceIn(0, bufW - 1)
-        val sy = (cropOffsetV * bufH + (y - top) * effH / dh).toInt().coerceIn(0, bufH - 1)
-        return sx to sy
+        return unrotateToSource((x - left) / dw, (y - top) / dh)
     }
 
     /**
@@ -469,8 +492,11 @@ class AaCompositor(private val log: (String) -> Unit) {
      */
     private fun computeViewport() {
         if (canvasW == 0 || canvasH == 0 || srcW == 0 || srcH == 0) return
-        val effW = Math.round(srcW * cropU).coerceAtLeast(1)
-        val effH = Math.round(srcH * cropV).coerceAtLeast(1)
+        var effW = Math.round(srcW * cropU).coerceAtLeast(1)
+        var effH = Math.round(srcH * cropV).coerceAtLeast(1)
+        if (sourceRotation % 2 == 1) {
+            val tmp = effW; effW = effH; effH = tmp
+        }
         val rect = computeScreenViewport(canvasW, canvasH, effW, effH, fitMode, safeInsets)
         vpX = rect.x
         vpY = rect.y
@@ -514,6 +540,23 @@ class AaCompositor(private val log: (String) -> Unit) {
             computeViewport()
             log("[COMPOSITOR] source crop region → ($rx0,$ry0)-($rx1,$ry1)")
             if (hasContent) safeDrawFrame("source crop region")
+        }
+    }
+
+    /**
+     * Rotate the source by [quarterTurns] * 90° clockwise while compositing. Auto-set by
+     * [app.qitou.bridge.MiniVideoPipeline.updateSourceSize] for portrait streams so the phone
+     * screen fills the landscape canvas. Touch mappings invert the rotation.
+     */
+    fun setSourceRotation(quarterTurns: Int) {
+        handler.post {
+            val q = ((quarterTurns % 4) + 4) % 4
+            if (sourceRotation == q) return@post
+            sourceRotation = q
+            computePreviewRect()
+            computeViewport()
+            log("[COMPOSITOR] source rotation → ${q * 90}°")
+            if (hasContent) safeDrawFrame("source rotation")
         }
     }
 
@@ -658,6 +701,7 @@ class AaCompositor(private val log: (String) -> Unit) {
             // Whole frame, stretched into the pbuffer — the bbox maps back linearly per axis.
             GLES20.glUniform2f(uCrop, 1f, 1f)
             GLES20.glUniform2f(uCropOffset, 0f, 0f)
+            GLES20.glUniform1f(uRotate, 0f)
             quad.position(0)
             GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 16, quad)
             GLES20.glEnableVertexAttribArray(aPosition)
@@ -786,6 +830,7 @@ class AaCompositor(private val log: (String) -> Unit) {
         GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0)
         GLES20.glUniform2f(uCrop, cropU, cropV)
         GLES20.glUniform2f(uCropOffset, cropOffsetU, cropOffsetV)
+        GLES20.glUniform1f(uRotate, if (sourceRotation % 2 == 1) 1f else 0f)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
@@ -861,15 +906,17 @@ class AaCompositor(private val log: (String) -> Unit) {
             uniform mat4 uTexMatrix;
             uniform vec2 uCrop;
             uniform vec2 uCropOffset;
+            uniform float uRotate;
             attribute vec4 aPosition;
             attribute vec4 aTexCoord;
             varying vec2 vTexCoord;
             void main() {
                 gl_Position = aPosition;
-                // Sample a sub-region of the frame. The crop is applied AFTER the SurfaceTexture
-                // transform, so uCropOffset/uCrop live in texture space (v=0 = image top) and the
-                // y-flip inside uTexMatrix needs no special case.
-                vec2 t = (uTexMatrix * vec4(aTexCoord.x, aTexCoord.y, 0.0, 1.0)).xy;
+                // Optional 90° CW quarter-turn (uRotate=1) before sampling, then the crop in
+                // texture space (v=0 = image top; the SurfaceTexture y-flip needs no special case).
+                vec2 q = aTexCoord.xy;
+                vec2 r = mix(q, vec2(1.0 - q.y, q.x), uRotate);
+                vec2 t = (uTexMatrix * vec4(r, 0.0, 1.0)).xy;
                 vTexCoord = uCropOffset + t * uCrop;
             }
         """.trimIndent()
@@ -886,6 +933,7 @@ class AaCompositor(private val log: (String) -> Unit) {
         uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix")
         uCrop = GLES20.glGetUniformLocation(program, "uCrop")
         uCropOffset = GLES20.glGetUniformLocation(program, "uCropOffset")
+        uRotate = GLES20.glGetUniformLocation(program, "uRotate")
         Matrix.setIdentityM(texMatrix, 0)
 
         val ids = IntArray(1)

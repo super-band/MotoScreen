@@ -43,14 +43,11 @@ class MiniVideoPipeline(
         sourceWidth = width
         sourceHeight = height
         compositor.updateCaptureSize(width, height)
-        if (height > width) {
-            // Portrait stream: Xiaomi CarWith pads its UI into a bottom square of a tall black
-            // frame — crop onto that block so it renders as large as possible on the bike.
-            val k = width.toFloat() / height
-            compositor.setSourceCropRegion(0f, 1f - k, 1f, 1f)
-        } else {
-            compositor.setSourceCropRegion(0f, 0f, 1f, 1f)
-        }
+        // Xiaomi CarWith is a phone-screen mirror: its stream is always the portrait phone
+        // display. Rotate portrait streams a quarter-turn so the content fills the landscape
+        // bike canvas (and the fullscreen view) instead of a thin letterboxed strip.
+        compositor.setSourceCropRegion(0f, 0f, 1f, 1f)
+        compositor.setSourceRotation(if (height > width) 1 else 0)
         MiniState.setSourceSize(width, height)
         log("[MINI] source size updated to ${width}x$height")
     }

@@ -56,7 +56,7 @@ class ControlActivity : Activity() {
         // TextureView (not SurfaceView): the in-app preview path is proven to render on this
         // fork while the SurfaceView window surface stayed black on the MIUI theme.
         preview = TextureView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            // NOTE: TextureView throws on setBackground* — the black comes from the root.
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(
                     surfaceTexture: SurfaceTexture,

@@ -65,7 +65,7 @@ class MiniVideoPipeline(
     fun configureBikeCanvas(
         width: Int = 800,
         height: Int = 386,
-        fit: ScreenFit = ScreenFit.FIT,
+        fit: ScreenFit = ScreenFit.STRETCH,
         insets: CanvasInsets = CanvasInsets(),
         fps: Int = 30,
     ) {

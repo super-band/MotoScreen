@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-/** Narrow EasyConn/PXC implementation for the 450MT MotoPlay path. */
+/** Narrow EasyConn/PXC implementation for the CF450 series MotoPlay path. */
 class MotoLink(
     private val context: Context,
     private val pipeline: MiniVideoPipeline,
@@ -351,7 +351,7 @@ class MotoLink(
             put("appVersionFingerPrint", "qitou-mvp")
         }
         PxcFrame(PxcFrame.CMD_CLIENT_INFO_RLY, reply.toString().toByteArray()).write(out)
-        log("[PXC] CLIENT_INFO → 450MT profile")
+        log("[PXC] CLIENT_INFO → CF450 series profile")
     }
 
     private fun replyCheckSn(frame: PxcFrame, out: OutputStream) {
@@ -411,7 +411,7 @@ class MotoLink(
                 val config = PxcCaptureConfigurationParser.parse(body)
                 captureSeen = true
                 // 车机分辨率同步（上游 0.18.1）：把车机上报画布记入 profile 并作为 CarLife
-                // 源分辨率申请。减去仪表条高度（450MT 底部 80px 为仪表覆盖层），让源画面
+                // 源分辨率申请。减去仪表条高度（CF450 系列底部 80px 为仪表覆盖层），让源画面
                 // 恰好等于可视区域、FIT 后 1:1 铺满。
                 val sourceChanged = VehicleDisplayProfileStore.applyReportedCanvasToSource(
                     context,

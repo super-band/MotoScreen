@@ -251,7 +251,7 @@ class MiniActivity : ComponentActivity() {
                     }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
                 })
                 addView(TextView(this@MiniActivity).apply {
-                    text = "${Brand.LATIN_NAME} · 450MT 投送助手"
+                    text = "${Brand.LATIN_NAME} · CF450 系列投送助手"
                     setTextColor(color(R.color.text_body))
                     textSize = 11f
                     setPadding(0, dp(1), 0, 0)

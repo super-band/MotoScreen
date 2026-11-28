@@ -1,6 +1,9 @@
 # 骑投 · 小米适配版（QITOU-Mi）
 
-把手机画面和声音投送到 **春风 CFMOTO 450MT 摩托车 MotoPlay 仪表** 的 Android 桥接工具。
+把手机画面和声音投送到 **春风 CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 桥接工具。
+
+- 作者：super-band
+- 项目地址：https://github.com/super-band/QITOU-MI
 
 本仓库基于 [yuppiesnotzhuhao/QITOU](https://github.com/yuppiesnotzhuhao/QITOU)（AGPL-3.0）二次开发，
 将发送端从 OPPO Car+ 扩展为 **百度 CarLife+**，使小米及其他非 OPPO 机型可用。
@@ -10,7 +13,7 @@
 
 ## 功能概览
 
-- 将 CarLife 画面（H.264）与声音（音乐 / 导航双音量）投送到 450MT 仪表
+- 将 CarLife 画面（H.264）与声音（音乐 / 导航双音量）投送到 CF450 系列仪表
 - 仪表端触控回传手机
 - 扫码 / 热点配对
 - 不依赖 Root、Shizuku、无障碍、悬浮窗，也不需要 Android Auto / CarPlay
@@ -35,14 +38,14 @@
   → H.264 解码与应用内控制画面
   → 800x384 H.264，底部保留 80 px 仪表安全区
   → CFMOTO EasyConn / PXC
-  → 450MT MotoPlay
+  → CF450 系列 MotoPlay
 ```
 
 ## 环境要求
 
 - Android 手机（Android 10+，小米机型需 HyperOS / MIUI）
 - 已安装 **百度 CarLife+** 并登录（小米手机应用商店或官网下载）
-- CFMOTO 450MT（MotoPlay，2024 款）
+- CFMOTO CF450 系列（MotoPlay）
 - 权限：附近 Wi-Fi、通知、相机（扫码）、蓝牙连接、定位（Android 12-）
 
 ## 安装与使用
@@ -50,7 +53,7 @@
 1. 安装本应用，授予上述权限
 2. **HyperOS 必做**：设置 → 应用 → 骑投 → 省电策略改为"无限制"，并允许自启动，
    否则息屏后投送会中断
-3. 打开骑投，扫码或手动配对 450MT 仪表热点
+3. 打开骑投，扫码或手动配对 CF450 系列仪表热点
 4. 应用会拉起百度 CarLife+，在其界面选择"无线连接"进入车机模式
 5. 仪表出现画面后即可使用；音乐 / 导航音量可在应用内分别调节
 

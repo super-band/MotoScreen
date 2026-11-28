@@ -794,15 +794,15 @@ class MiniActivity : ComponentActivity() {
         root.addView(identity, linearParams(bottom = 14))
         root.addView(infoCard(
             "项目与作者",
-            "作者：yuppiesnotzhuhao\n" +
+            "作者：super-band\n" +
                 "项目源码、更新记录和功能建议均在 GitHub 维护。\n" +
                 "欢迎提交 Issue 或 Pull Request。",
         ), linearParams(bottom = 8))
         root.addView(secondaryButton("打开 GitHub 项目") {
-            openExternalUrl("https://github.com/yuppiesnotzhuhao/QITOU")
+            openExternalUrl("https://github.com/super-band/QITOU-MI")
         }, linearParams(height = 48, bottom = 4))
         root.addView(secondaryButton("提交问题或功能建议") {
-            openExternalUrl("https://github.com/yuppiesnotzhuhao/QITOU/issues")
+            openExternalUrl("https://github.com/super-band/QITOU-MI/issues")
         }, linearParams(height = 48, bottom = 12))
         root.addView(infoCard(
             "手机车联兼容性",

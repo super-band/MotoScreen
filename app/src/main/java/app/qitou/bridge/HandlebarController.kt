@@ -266,11 +266,15 @@ internal class HandlebarController(
         }
     }
 
+    // Lint cannot see that hasBluetoothConnectPermission() gates the adapter calls below.
+    @android.annotation.SuppressLint("MissingPermission")
     private fun logBluetoothState() {
         val line = runCatching {
             val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
             when {
                 adapter == null -> "[BTN] bluetooth: NO ADAPTER"
+                !hasBluetoothConnectPermission() ->
+                    "[BTN] bluetooth: BLUETOOTH_CONNECT not granted — enable it in App settings (AVRCP keys need it)"
                 !adapter.isEnabled -> "[BTN] bluetooth: OFF — enable Bluetooth + pair to bike (AVRCP needs it)"
                 else -> {
                     val bonded = try {
@@ -285,6 +289,15 @@ internal class HandlebarController(
         }.getOrElse { "[BTN] bluetooth: state unavailable (${it.message})" }
         log(line)
     }
+
+    @Suppress("DEPRECATION")
+    private fun hasBluetoothConnectPermission(): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
 
     fun stop() {
         if (!started) return

@@ -405,6 +405,13 @@ class MotoLink(
         }
     }
 
+    /** 480-high panels (450SR / 150SC-F) need a smaller dashboard strip than the 384-high CF450. */
+    private fun motoplayBottomInset(canvasH: Int): Int = when {
+        canvasH >= 480 -> 40
+        canvasH >= 384 -> 80
+        else -> (canvasH * 80 / 384).coerceIn(24, 80)
+    }
+
     private fun motoplayProfile(width: Int, height: Int): String = when {
         width == 800 && height == 384 -> "CF450/450MT"
         width == 800 && height == 480 -> "450SR 5\""
@@ -424,7 +431,7 @@ class MotoLink(
                 val canvasW = config.width.coerceIn(240, 1920)
                 val canvasH = config.height.coerceIn(240, 1080)
                 val preferredBottom = VehicleDisplayProfileStore.load(context).insets.bottom
-                    .takeIf { it > 0 } ?: 80
+                    .takeIf { it > 0 } ?: motoplayBottomInset(canvasH)
                 val bottomInset = preferredBottom.coerceAtMost(canvasH - 240)
                 val contentH = (canvasH - bottomInset).coerceAtLeast(240)
                 val sourceChanged = VehicleDisplayProfileStore.applyReportedCanvasToSource(

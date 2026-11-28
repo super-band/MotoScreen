@@ -10,7 +10,15 @@ object CarPlusSender : Sender {
     override val displayName = "OPPO Car+"
     override val wirelessHint = "请在 OPPO Car+ 中开启无线连接"
 
-    override fun isInstalled(context: Context): Boolean = CarPlusLauncher.isInstalled(context)
+    private val PACKAGES = listOf(
+        "com.oplus.ocar",
+        "com.coloros.ocar",
+        "com.oppo.ocar",
+        "com.oplus.car",
+    )
+
+    override fun isInstalled(context: Context): Boolean =
+        PACKAGES.any { isSenderPackageInstalled(context, it) }
 
     override fun launch(context: Context, log: (String) -> Unit): Boolean =
         CarPlusLauncher.launch(context, log)

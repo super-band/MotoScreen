@@ -405,24 +405,38 @@ class MotoLink(
         }
     }
 
+    private fun motoplayProfile(width: Int, height: Int): String = when {
+        width == 800 && height == 384 -> "CF450/450MT"
+        width == 800 && height == 480 -> "450SR 5\""
+        width == 1024 && height == 480 -> "450SR 6.2\"/150SC-F"
+        width == 1280 && height == 480 -> "MotoPlay 1280x480"
+        else -> "MotoPlay ${width}x$height"
+    }
+
     private fun handleMedia(cmd: Int, body: ByteArray, out: OutputStream) {
         when (cmd) {
             16 -> {
                 val config = PxcCaptureConfigurationParser.parse(body)
                 captureSeen = true
-                // 车机分辨率同步（上游 0.18.1）：把车机上报画布记入 profile 并作为 CarLife
-                // 源分辨率申请。减去仪表条高度（CF450 系列底部 80px 为仪表覆盖层），让源画面
-                // 恰好等于可视区域、FIT 后 1:1 铺满。
+                // 450SR / 150SC-F 等车型上报的是自己的真实画布，不能继续写死 800x384。
+                // 保留底部 80px 仪表安全区：编码画布用完整上报值，源请求扣掉安全区，
+                // 这样车机画布和源画面都按车型自适应。
+                val canvasW = config.width.coerceIn(240, 1920)
+                val canvasH = config.height.coerceIn(240, 1080)
+                val preferredBottom = VehicleDisplayProfileStore.load(context).insets.bottom
+                    .takeIf { it > 0 } ?: 80
+                val bottomInset = preferredBottom.coerceAtMost(canvasH - 240)
+                val contentH = (canvasH - bottomInset).coerceAtLeast(240)
                 val sourceChanged = VehicleDisplayProfileStore.applyReportedCanvasToSource(
                     context,
-                    config.width,
-                    (config.height - 80).coerceAtLeast(240),
+                    canvasW,
+                    contentH,
                 )
                 pipeline.configureBikeCanvas(
-                    800,
-                    384,
+                    canvasW,
+                    canvasH,
                     ScreenFit.STRETCH,
-                    CanvasInsets(bottom = 80),
+                    CanvasInsets(bottom = bottomInset),
                 )
                 val reply = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
                 reply.putInt(0, config.encoder)
@@ -431,8 +445,10 @@ class MotoLink(
                 reply.put(8, config.extensionFlag.toByte())
                 req(out, 17, reply.array())
                 log(
-                    "[PXC] capture ${config.width}x${config.height}@${config.fps} " +
+                    "[PXC] capture ${canvasW}x$canvasH@${config.fps} " +
                         "encoder=${config.encoder} extension=${config.extensionFlag} " +
+                        "profile=${motoplayProfile(canvasW, canvasH)} " +
+                        "bottomInset=$bottomInset source=${canvasW}x$contentH " +
                         "sourceSync=${if (sourceChanged) "changed" else "unchanged"}",
                 )
                 if (sourceChanged) {

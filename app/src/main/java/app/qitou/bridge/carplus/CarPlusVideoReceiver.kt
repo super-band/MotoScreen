@@ -204,8 +204,28 @@ class CarPlusVideoReceiver(
      * 转发给手机 CarLife+ 引擎。键值见 [CarPlusProtocol.HardKey]。
      */
     fun sendHardKey(keycode: Int) {
-        if (!running.get()) return
-        log("[CAR+] hardkey code=0x${keycode.toString(16)} → sender :9340")
+        if (!running.get()) {
+            log("[CAR+] hardkey 0x${keycode.toString(16)} DROPPED: receiver not running")
+            return
+        }
+        val keyName = when (keycode) {
+            CarPlusProtocol.HardKey.SEEK_SUB -> "SEEK_SUB/prev"
+            CarPlusProtocol.HardKey.SEEK_ADD -> "SEEK_ADD/next"
+            CarPlusProtocol.HardKey.OK -> "OK/select"
+            CarPlusProtocol.HardKey.BACK -> "BACK"
+            CarPlusProtocol.HardKey.HOME -> "HOME"
+            CarPlusProtocol.HardKey.MOVE_UP -> "DPAD_UP"
+            CarPlusProtocol.HardKey.MOVE_DOWN -> "DPAD_DOWN"
+            CarPlusProtocol.HardKey.MOVE_LEFT -> "DPAD_LEFT"
+            CarPlusProtocol.HardKey.MOVE_RIGHT -> "DPAD_RIGHT"
+            CarPlusProtocol.HardKey.MEDIA_START -> "MEDIA_START"
+            CarPlusProtocol.HardKey.MEDIA_STOP -> "MEDIA_STOP"
+            else -> "code"
+        }
+        log(
+            "[CAR+] hardkey 0x${keycode.toString(16)} ($keyName) → :9340 " +
+                "touchChannel=${if (touchOut != null) "OPEN" else "CLOSED(will queue)"}",
+        )
         enqueueTouch(
             TouchEvent(
                 CarPlusProtocol.TOUCH_CAR_HARD_KEY_CODE,
@@ -683,13 +703,20 @@ class CarPlusVideoReceiver(
         } else {
             CarPlusProtocol.touchPoint(event.x, event.y)
         }
+        val isHardKey = event.serviceType == CarPlusProtocol.TOUCH_CAR_HARD_KEY_CODE
         try {
             synchronized(writeLock) {
                 out.write(CarPlusProtocol.command(event.serviceType, payload))
                 out.flush()
             }
+            if (isHardKey) {
+                log("[CAR+] hardkey WRITTEN to :9340 (${payload.size}B) — waiting for engine reaction")
+            }
         } catch (error: Exception) {
-            log("[CAR+] touch write failed: ${error.message}")
+            log(
+                "[CAR+] ${if (isHardKey) "hardkey" else "touch"} write failed: ${error.message}" +
+                    " — hard keys must go out on :9340; if this port is closed the engine never sees them",
+            )
             touchOut = null
             sockets.remove(CarPlusProtocol.PORT_TOUCH)?.let { runCatching { it.close() } }
         }

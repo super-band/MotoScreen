@@ -129,6 +129,8 @@ internal class HandlebarController(
     private val pendingTaps = HashMap<HbGesture, Runnable>()
     private val held = HashMap<String, HeldState>()
     private var pinnedVolume: Int? = null
+    @Volatile private var keyEventCount = 0
+    @Volatile private var volumeEventCount = 0
 
     private data class HeldState(var downAt: Long, var longFired: Boolean)
 
@@ -140,6 +142,19 @@ internal class HandlebarController(
         override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
             val key = IntentCompat.getParcelableExtra(mediaButtonIntent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
                 ?: return false
+            keyEventCount++
+            val channel = channelOf(key.keyCode)
+            val actionName = when (key.action) {
+                KeyEvent.ACTION_DOWN -> "DOWN"
+                KeyEvent.ACTION_UP -> "UP"
+                else -> "OTHER(${key.action})"
+            }
+            // Log every incoming key the first time / on DOWN; throttle key-repeat spam.
+            if (channel == null) {
+                log("[BTN] AVRCP KEY (unmapped): code=${key.keyCode} (${keyName(key.keyCode)}) action=$actionName repeat=${key.repeatCount}")
+            } else if (key.repeatCount <= 1 && (key.action == KeyEvent.ACTION_UP || key.action == KeyEvent.ACTION_DOWN)) {
+                log("[BTN] AVRCP KEY: code=${key.keyCode} (${keyName(key.keyCode)}) action=$actionName repeat=${key.repeatCount} channel=$channel")
+            }
             when (key.action) {
                 KeyEvent.ACTION_DOWN -> onKeyDown(key.keyCode, key.repeatCount)
                 KeyEvent.ACTION_UP -> onKeyUp(key.keyCode)
@@ -147,11 +162,25 @@ internal class HandlebarController(
             return true
         }
 
-        // Some dashes send transport controls rather than raw media-button keys.
-        override fun onSkipToPrevious() = detectTap(HbGesture.NAV_BACK, HbGesture.NAV_BACK_2)
-        override fun onSkipToNext() = detectTap(HbGesture.NAV_FWD, HbGesture.NAV_FWD_2)
-        override fun onPlay() = detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
-        override fun onPause() = detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
+        override fun onSkipToPrevious() {
+            log("[BTN] AVRCP transport onSkipToPrevious")
+            detectTap(HbGesture.NAV_BACK, HbGesture.NAV_BACK_2)
+        }
+
+        override fun onSkipToNext() {
+            log("[BTN] AVRCP transport onSkipToNext")
+            detectTap(HbGesture.NAV_FWD, HbGesture.NAV_FWD_2)
+        }
+
+        override fun onPlay() {
+            log("[BTN] AVRCP transport onPlay")
+            detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
+        }
+
+        override fun onPause() {
+            log("[BTN] AVRCP transport onPause")
+            detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
+        }
     }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -196,9 +225,21 @@ internal class HandlebarController(
             volumeObserver,
         )
         handler.postDelayed(keepAlive, KEEP_ALIVE_MS)
+        keyEventCount = 0
+        volumeEventCount = 0
+        val enabledGestures = HbGesture.entries.joinToString { "${it.id}=${HbMap.get(context, it).id}" }
         log(
-            "[BTN] handlebar controller started: doubleTap=${HbMap.doubleTapMs(context)}ms " +
+            "[BTN] ===== handlebar controller START (v0.10.12) =====",
+        )
+        log(
+            "[BTN] config enabled=${HbMap.isEnabled(context)} doubleTap=${HbMap.doubleTapMs(context)}ms " +
                 "longPress=${HbMap.longPressMs(context)}ms holds=${HbMap.holdsEnabled(context)}",
+        )
+        log("[BTN] map: $enabledGestures")
+        log(
+            "[BTN] REQUIREMENT: phone must be Bluetooth-paired to bike (AVRCP). " +
+                "Buttons travel over Bluetooth, NOT the PXC/WiFi video link. " +
+                "Watch for [BTN] AVRCP KEY / VOLUME lines below when pressing handlebar buttons.",
         )
     }
 
@@ -215,7 +256,10 @@ internal class HandlebarController(
         session?.release()
         session = null
         pinnedVolume = null
-        log("[BTN] handlebar controller stopped")
+        log(
+            "[BTN] ===== handlebar controller STOP: saw $keyEventCount AVRCP key events, " +
+                "$volumeEventCount volume events =====",
+        )
     }
 
     private fun activateSession() {
@@ -235,6 +279,7 @@ internal class HandlebarController(
             // Key repeat is how many pods express a long press.
             state.longFired = true
             state.downAt = 0L
+            log("[BTN] LONG-PRESS (repeat) channel=$channel key=${keyName(keyCode)} repeat=$repeatCount")
             emit(longGestureOf(channel))
         }
     }
@@ -248,7 +293,9 @@ internal class HandlebarController(
         }
         val heldMs = SystemClock.elapsedRealtime() - state.downAt
         state.downAt = 0L
-        if (HbMap.holdsEnabled(context) && heldMs >= HbMap.longPressMs(context)) {
+        val longMs = HbMap.longPressMs(context)
+        log("[BTN] KEY-UP channel=$channel held=${heldMs}ms longThreshold=${longMs}ms holdsOn=${HbMap.holdsEnabled(context)}")
+        if (HbMap.holdsEnabled(context) && heldMs >= longMs) {
             emit(longGestureOf(channel))
         } else {
             val (single, double) = tapGesturesOf(channel)
@@ -261,13 +308,18 @@ internal class HandlebarController(
         val pinned = pinnedVolume
         pinnedVolume = now
         if (pinned == null || now == pinned) return
+        volumeEventCount++
         val jump = now - pinned
         val up = jump > 0
         val single = if (up) HbGesture.NAV_BACK else HbGesture.NAV_FWD
         val double = if (up) HbGesture.NAV_BACK_2 else HbGesture.NAV_FWD_2
         // A single big jump means the dash merged a double press into one write.
-        val forceDouble = kotlin.math.abs(jump) >= DOUBLE_TAP_STEPS
-        log("[BTN] volume ${if (up) "+" else ""}$jump → ${if (up) "back" else "forward"}")
+        val magnitude = kotlin.math.abs(jump)
+        val forceDouble = magnitude >= DOUBLE_TAP_STEPS
+        log(
+            "[BTN] AVRCP VOLUME: ${if (up) "+" else ""}$jump (pinned=$pinned now=$now) " +
+                "→ ${if (up) "back" else "forward"} forceDouble=$forceDouble (threshold=$DOUBLE_TAP_STEPS)",
+        )
         detectTap(single, double, forceDouble)
     }
 
@@ -278,21 +330,24 @@ internal class HandlebarController(
                 handler.removeCallbacks(pending)
                 pendingTaps.remove(single)
             }
+            log("[BTN] DOUBLE-TAP gesture=${double.id} (windowHit=${pending != null} forced=$forceDouble)")
             emit(double)
             return
         }
         val runnable = Runnable {
             pendingTaps.remove(single)
+            log("[BTN] SINGLE-TAP gesture=${single.id} (window elapsed, no second press)")
             emit(single)
         }
         pendingTaps[single] = runnable
+        log("[BTN] tap window opened for ${single.id} (${HbMap.doubleTapMs(context)}ms)")
         handler.postDelayed(runnable, HbMap.doubleTapMs(context))
     }
 
     private fun emit(gesture: HbGesture) {
         val action = HbMap.get(context, gesture)
-        log("[BTN] gesture=${gesture.id} → ${action.id}")
-        if (action != HbAction.NONE) onAction(action)
+        log("[BTN] EMIT gesture=${gesture.id} → action=${action.id}")
+        onAction(action)
     }
 
     private fun channelOf(keyCode: Int): String? = when (keyCode) {
@@ -307,9 +362,30 @@ internal class HandlebarController(
         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
         KeyEvent.KEYCODE_MEDIA_PLAY,
         KeyEvent.KEYCODE_MEDIA_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_STOP,
+        KeyEvent.KEYCODE_HEADSETHOOK,
         -> "sel"
 
+        // Some pods send plain volume keys instead of absolute volume writes.
+        KeyEvent.KEYCODE_VOLUME_UP -> "back"
+        KeyEvent.KEYCODE_VOLUME_DOWN -> "fwd"
+
         else -> null
+    }
+
+    private fun keyName(code: Int): String = when (code) {
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "MEDIA_PREVIOUS"
+        KeyEvent.KEYCODE_MEDIA_REWIND -> "MEDIA_REWIND"
+        KeyEvent.KEYCODE_MEDIA_NEXT -> "MEDIA_NEXT"
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "MEDIA_FAST_FORWARD"
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "MEDIA_PLAY_PAUSE"
+        KeyEvent.KEYCODE_MEDIA_PLAY -> "MEDIA_PLAY"
+        KeyEvent.KEYCODE_MEDIA_PAUSE -> "MEDIA_PAUSE"
+        KeyEvent.KEYCODE_MEDIA_STOP -> "MEDIA_STOP"
+        KeyEvent.KEYCODE_HEADSETHOOK -> "HEADSETHOOK"
+        KeyEvent.KEYCODE_VOLUME_UP -> "VOLUME_UP"
+        KeyEvent.KEYCODE_VOLUME_DOWN -> "VOLUME_DOWN"
+        else -> "KEY_$code"
     }
 
     private fun tapGesturesOf(channel: String): Pair<HbGesture, HbGesture> = when (channel) {

@@ -24,6 +24,7 @@ class CarPlusBridgeService : Service() {
     private var motoLink: MotoLink? = null
     private var audioPlayer: MotoAudioPlayer? = null
     private var bluetoothKeeper: BluetoothA2dpKeeper? = null
+    private var handlebar: HandlebarController? = null
     private var videoLive = false
     private var displayListener: DisplayManager.DisplayListener? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -231,10 +232,12 @@ class CarPlusBridgeService : Service() {
                     MiniState.update("CarLife 画面已接收 · 正在连接 MotoPlay")
                     MiniState.setCar("CarLife 画面已接收 · 800×384", Stage.OK)
                     updateNotification("CarLife 画面已接收 · 正在投送")
+                    startHandlebar()
                 }
             },
             onSessionEnded = {
                 videoLive = false
+                stopHandlebar()
                 MiniState.update("CarLife 画面中断，正在重连")
                 MiniState.setCar("CarLife 画面中断，自动重连", Stage.ERROR)
                 updateNotification("CarLife 画面中断，正在重连")
@@ -243,6 +246,46 @@ class CarPlusBridgeService : Service() {
                 audioPlayer?.write(isTts, pcm, rate, channels)
             },
         )
+    }
+
+    /** 画面就绪后开启车把按键捕获（蓝牙 AVRCP → CarLife 硬键/语音）。 */
+    private fun startHandlebar() {
+        if (sourceOnly) {
+            MiniState.log("[BTN] source-only mode — handlebar capture disabled")
+            return
+        }
+        if (!HbMap.isEnabled(this)) {
+            MiniState.log("[BTN] handlebar capture disabled in settings")
+            return
+        }
+        stopHandlebar()
+        handlebar = HandlebarController(
+            applicationContext,
+            MiniState::log,
+        ) { action -> dispatchHandlebar(action) }.also { it.start() }
+    }
+
+    private fun stopHandlebar() {
+        runCatching { handlebar?.stop() }
+        handlebar = null
+    }
+
+    /** 把语义动作翻译成 CarLife 命令；硬键优先，语音走 0x10066。 */
+    private fun dispatchHandlebar(action: HbAction) {
+        val command = HandlebarDispatch.commandOf(action) ?: return
+        val active = receiver
+        if (active == null) {
+            MiniState.log("[BTN] no active receiver — action ${action.id} dropped")
+            return
+        }
+        when (command.kind) {
+            HandlebarDispatch.Command.Kind.HARD_KEY ->
+                active.sendHardKey(command.code)
+
+            HandlebarDispatch.Command.Kind.VOICE ->
+                active.sendVoiceControl(command.code, HandlebarDispatch.VOICE_START_OPT)
+        }
+        MiniState.setCar("车把按键 · ${action.id}", Stage.OK)
     }
 
     /**
@@ -266,6 +309,7 @@ class CarPlusBridgeService : Service() {
             MiniState.update("正在按车机分辨率 ${source.label} 重新协商画面")
             updateNotification("正在适配车机分辨率 ${source.label}")
             videoLive = false
+            stopHandlebar()
             runCatching { receiver?.stop() }
             receiver = createReceiver(input, source).also {
                 MiniRuntime.receiver = it
@@ -285,6 +329,7 @@ class CarPlusBridgeService : Service() {
         MiniState.running = false
         MiniState.serviceActive = false
         MiniState.update("已停止", 0)
+        stopHandlebar()
         try {
             receiver?.stop()
         } catch (_: Exception) {

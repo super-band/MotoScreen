@@ -57,6 +57,30 @@ internal object CarPlusProtocol {
     const val TOUCH_UP = 425987
     const val TOUCH_MOVE = 425988
 
+    // 车机硬键（HU → MD，走 :9340 touch 控制通道）。载荷 CarlifeCarHardKeyCode{keycode=1}。
+    // 键值来自官方车机端 SDK CommonParams（CarLife-Android-Vehicle）。
+    const val TOUCH_CAR_HARD_KEY_CODE = 425992 // 0x00068008
+    // 车机语音控制（HU → MD，走 :7240 cmd 通道），1.2.78 起替代 0x68008 的 VR_START。
+    const val HU_VOICE_CONTROL = 65638 // 0x00010066
+
+    /** CarLife 硬键值 —— 与车机端 SDK CommonParams 一致。 */
+    object HardKey {
+        const val HOME = 0x01
+        const val BACK = 0x0E
+        const val SEEK_SUB = 0x0F // 上一曲 / 后退
+        const val SEEK_ADD = 0x10 // 下一曲 / 前进
+        const val MUTE = 0x13
+        const val OK = 0x14
+        const val MOVE_LEFT = 0x15
+        const val MOVE_RIGHT = 0x16
+        const val MOVE_UP = 0x17
+        const val MOVE_DOWN = 0x18
+        const val MEDIA_START = 0x1F // 播放（幂等）
+        const val MEDIA_STOP = 0x20 // 暂停（幂等）
+        const val VR_START = 0x21 // 起语音识别
+        const val VR_STOP = 0x22 // 停语音识别
+    }
+
     val MD_IGNORED_IDS = intArrayOf(65560, 65563)
 
     fun command(serviceType: Int, payload: ByteArray): ByteArray {
@@ -165,6 +189,13 @@ internal object CarPlusProtocol {
 
     fun touchPoint(x: Int, y: Int): ByteArray =
         varint(1, x.coerceAtLeast(0)) + varint(2, y.coerceAtLeast(0))
+
+    /** 车机硬键：`CarlifeCarHardKeyCode{ keycode = 1 }`，键值见 [HardKey]。 */
+    fun carHardKeyCode(keycode: Int): ByteArray = varint(1, keycode)
+
+    /** 车机语音控制：`CarlifeVoiceControlRequest{ command = 1, opt = 2 }`（两字段均 required）。 */
+    fun voiceControlRequest(command: Int, opt: Int): ByteArray =
+        varint(1, command) + varint(2, opt)
 
     /** 解析 protobuf length-delimited 字符串字段（field → UTF-8 文本），用于诊断日志。 */
     fun readTextFields(payload: ByteArray, maxFields: Int = 32): Map<Int, String> {

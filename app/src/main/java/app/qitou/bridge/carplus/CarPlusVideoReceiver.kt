@@ -199,6 +199,33 @@ class CarPlusVideoReceiver(
         enqueueTouch(TouchEvent(CarPlusProtocol.TOUCH_ACTION, actionCode, x, y))
     }
 
+    /**
+     * 车机硬键（0x68008），与触控共用 :9340 通道。用于车把按键 / 语音等物理按键
+     * 转发给手机 CarLife+ 引擎。键值见 [CarPlusProtocol.HardKey]。
+     */
+    fun sendHardKey(keycode: Int) {
+        if (!running.get()) return
+        log("[CAR+] hardkey code=0x${keycode.toString(16)} → sender :9340")
+        enqueueTouch(
+            TouchEvent(
+                CarPlusProtocol.TOUCH_CAR_HARD_KEY_CODE,
+                0,
+                0,
+                0,
+                rawPayload = CarPlusProtocol.carHardKeyCode(keycode),
+            ),
+        )
+    }
+
+    /**
+     * 车机语音控制（0x10066），走 :7240 cmd 通道。研究结论：0x68008 的 VR_START
+     * 在 CarLife+ 8.8.5 上无响应，语音改走该消息；command/opt 需实车校准。
+     */
+    fun sendVoiceControl(command: Int, opt: Int): Boolean {
+        log("[CAR+] voice control command=$command opt=$opt → sender :7240")
+        return send(CarPlusProtocol.HU_VOICE_CONTROL, CarPlusProtocol.voiceControlRequest(command, opt))
+    }
+
     private fun enqueueTouch(event: TouchEvent) {
         touchLock.withLock {
             if (isMove(event)) {
@@ -651,7 +678,7 @@ class CarPlusVideoReceiver(
             }
             return
         }
-        val payload = if (event.serviceType == CarPlusProtocol.TOUCH_ACTION) {
+        val payload = event.rawPayload ?: if (event.serviceType == CarPlusProtocol.TOUCH_ACTION) {
             CarPlusProtocol.touch(event.actionCode, event.x, event.y)
         } else {
             CarPlusProtocol.touchPoint(event.x, event.y)
@@ -768,5 +795,6 @@ class CarPlusVideoReceiver(
         val actionCode: Int,
         var x: Int,
         var y: Int,
+        val rawPayload: ByteArray? = null,
     )
 }

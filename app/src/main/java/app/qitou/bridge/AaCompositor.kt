@@ -108,7 +108,7 @@ class AaCompositor(private val log: (String) -> Unit) {
     @Volatile private var vpY = 0
     @Volatile private var vpW = 0
     @Volatile private var vpH = 0
-    @Volatile private var fitMode: ScreenFit = ScreenFit.FILL
+    @Volatile private var fitMode: ScreenFit = ScreenFit.STRETCH
     @Volatile private var safeInsets: CanvasInsets = CanvasInsets()
 
     private val texMatrix = FloatArray(16)
@@ -205,6 +205,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                     srcW = cw; srcH = ch
                     computeViewport()
                     log("[COMPOSITOR] capture size → ${cw}x$ch → draw rect=${vpW}x$vpH @($vpX,$vpY)")
+                    logDiagnostics("capture resize")
                     if (hasContent) safeDrawFrame("capture resize")
                 }
             } catch (e: Exception) {
@@ -248,6 +249,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 computePreviewRect()
                 computeBikePreviewRect()
                 log("[COMPOSITOR] output set canvas=${cw}x$ch src=${sw}x$sh fit=$fit → draw rect=${vpW}x$vpH @($vpX,$vpY)")
+                logDiagnostics("bike output set")
                 if (hasContent) safeDrawFrame("bike output")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setOutput failed: $e")
@@ -265,6 +267,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 "[COMPOSITOR] layout fit=$fit insets=${insets.summary()} " +
                     "draw rect=${vpW}x$vpH @($vpX,$vpY)",
             )
+            logDiagnostics("layout update")
             if (hasContent) safeDrawFrame("layout update")
         }
     }
@@ -293,6 +296,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 previewW = w; previewH = h
                 computePreviewRect()
                 log("[COMPOSITOR] preview attached ${w}x$h → draw rect=${ppW}x$ppH @($ppX,$ppY)")
+                logDiagnostics("phone preview attach")
                 if (hasContent) safeDrawFrame("preview attach")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setPreview failed: $e")
@@ -354,6 +358,7 @@ class AaCompositor(private val log: (String) -> Unit) {
                 bikePreviewH = h
                 computeBikePreviewRect()
                 log("[COMPOSITOR] bike preview attached ${w}x$h → canvas rect=${bpW}x$bpH @($bpX,$bpY)")
+                logDiagnostics("bike preview attach")
                 if (hasContent) safeDrawFrame("bike preview attach")
             } catch (e: Exception) {
                 log("[COMPOSITOR] setBikePreview failed: $e")
@@ -425,6 +430,24 @@ class AaCompositor(private val log: (String) -> Unit) {
         }
         bpX = (bikePreviewW - bpW) / 2
         bpY = (bikePreviewH - bpH) / 2
+    }
+
+    /**
+     * One-line, complete picture of what the bike and the in-app/fullscreen preview actually get.
+     * Called on the GL thread after every layout/source change so a support log can be diffed
+     * against the real car screen without guessing.
+     */
+    private fun logDiagnostics(reason: String) {
+        log(
+            "[DIAG] $reason src=${bufW}x${bufH} coded=${srcW}x${srcH} " +
+                "crop=${cropU},${cropV}@(${cropOffsetU},${cropOffsetV}) " +
+                "rot=${sourceRotation * 90} fit=$fitMode " +
+                "canvas=${canvasW}x${canvasH} insets=${safeInsets.summary()} " +
+                "bikeRect=${vpW}x${vpH}@(${vpX},${vpY}) " +
+                "phoneRect=${ppW}x${ppH}@(${ppX},${ppY}) " +
+                "bikeView=${bikePreviewW}x${bikePreviewH} " +
+                "bikeCanvasRect=${bpW}x${bpH}@(${bpX},${bpY})",
+        )
     }
 
     /**
@@ -532,6 +555,7 @@ class AaCompositor(private val log: (String) -> Unit) {
             computePreviewRect()
             computeViewport()
             log("[COMPOSITOR] source crop region → ($rx0,$ry0)-($rx1,$ry1)")
+            logDiagnostics("source crop")
             if (hasContent) safeDrawFrame("source crop region")
         }
     }
@@ -549,6 +573,7 @@ class AaCompositor(private val log: (String) -> Unit) {
             computePreviewRect()
             computeViewport()
             log("[COMPOSITOR] source rotation → ${q * 90}°")
+            logDiagnostics("source rotation")
             if (hasContent) safeDrawFrame("source rotation")
         }
     }

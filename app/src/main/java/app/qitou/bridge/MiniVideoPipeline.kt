@@ -43,14 +43,12 @@ class MiniVideoPipeline(
         sourceWidth = width
         sourceHeight = height
         compositor.updateCaptureSize(width, height)
-        // Xiaomi CarWith is a phone-screen mirror: its stream is always the portrait phone
-        // display. Rotate portrait streams a quarter-turn so the content fills the landscape
-        // bike canvas (and the fullscreen view) instead of a thin letterboxed strip.
+        // Full-content car test build: keep the sender's own orientation and let STRETCH fill
+        // the landscape canvas. All geometry is logged by AaCompositor [DIAG] lines.
         compositor.setSourceCropRegion(0f, 0f, 1f, 1f)
-        // Upstream (open-cfmoto) renders the source as-is with no rotation; match its direction.
         compositor.setSourceRotation(0)
         MiniState.setSourceSize(width, height)
-        log("[MINI] source size updated to ${width}x$height")
+        log("[MINI] source size updated to ${width}x$height rot=0 crop=full fit=STRETCH")
     }
 
     fun setSourceCropRegion(x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -65,7 +63,7 @@ class MiniVideoPipeline(
     fun configureBikeCanvas(
         width: Int = 800,
         height: Int = 386,
-        fit: ScreenFit = ScreenFit.FILL,
+        fit: ScreenFit = ScreenFit.STRETCH,
         insets: CanvasInsets = CanvasInsets(),
         fps: Int = 30,
     ) {

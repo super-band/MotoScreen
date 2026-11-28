@@ -26,6 +26,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -44,12 +45,15 @@
         <package android:name="com.coloros.ocar" />
         <package android:name="com.oppo.ocar" />
         <package android:name="com.oplus.car" />
+        <package android:name="com.vivo.car.networking" />
+        <package android:name="com.vivo.carlauncher" />
     </queries>
 
     <application
         android:name=".QitouApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -72,9 +76,6 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
-        <activity
-            android:name=".AboutActivity"
-            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

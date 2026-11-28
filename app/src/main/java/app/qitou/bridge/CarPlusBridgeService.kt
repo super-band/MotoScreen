@@ -82,12 +82,41 @@ class CarPlusBridgeService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_APPLY_CARLIFE_SOURCE) {
+            if (MiniState.serviceActive) {
+                val source = CarlifeSourceResolutions.normalize(
+                    intent.getIntExtra(EXTRA_SOURCE_WIDTH, 0),
+                    intent.getIntExtra(EXTRA_SOURCE_HEIGHT, 0),
+                )
+                restartReceiverForSource(source, "manual selection")
+            }
+            return START_STICKY
+        }
         startForeground(NOTIFICATION_ID, notification("${Brand.CHINESE_NAME}正在等待画面"))
         MiniState.serviceActive = true
         acquireLocks()
-        connectVehicle()
+        sourceOnly = intent?.getBooleanExtra(EXTRA_SOURCE_ONLY, false) == true
+        localCarLife = sourceOnly && intent?.getBooleanExtra(EXTRA_LOCAL_CARLIFE, false) == true
+        MiniState.localOnly = sourceOnly
+        MiniState.localCarLife = localCarLife
+        if (sourceOnly) {
+            val localScreen = LocalCarLifeDisplay.sourceForScreen(
+                resources.displayMetrics.widthPixels,
+                resources.displayMetrics.heightPixels,
+            )
+            MiniState.setLocalScreenSize(localScreen.width, localScreen.height)
+            MiniState.setVehicle(if (localCarLife) "本地 CarLife" else "本地诊断")
+            MiniState.setWifi("无需连接车机", Stage.OK)
+            MiniState.update(if (localCarLife) "正在启动本地 CarLife · ${localScreen.label}" else "正在启动车机输出预览")
+            startBridge()
+        } else {
+            connectVehicle()
+        }
         return START_STICKY
     }
+
+    private var sourceOnly = false
+    private var localCarLife = false
 
     private fun connectVehicle() {
         val vehicle = MotoVehiclePrefs.load(this)
@@ -388,15 +417,39 @@ class CarPlusBridgeService : Service() {
     companion object {
         const val ACTION_START = "app.qitou.bridge.START"
         const val ACTION_STOP = "app.qitou.bridge.STOP"
+        const val ACTION_APPLY_CARLIFE_SOURCE = "app.qitou.bridge.APPLY_CARLIFE_SOURCE"
+        const val EXTRA_SOURCE_ONLY = "source_only"
+        const val EXTRA_LOCAL_CARLIFE = "local_carlife"
+        const val EXTRA_SOURCE_WIDTH = "source_width"
+        const val EXTRA_SOURCE_HEIGHT = "source_height"
         private const val CHANNEL = "qitou_bridge"
         private const val NOTIFICATION_ID = 41
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
         private const val WAKE_LOCK_RENEW_MS = 8 * 60 * 1000L
 
-        fun start(context: android.content.Context) {
-            val intent = Intent(context, CarPlusBridgeService::class.java).setAction(ACTION_START)
+        fun start(
+            context: android.content.Context,
+            sourceOnly: Boolean = false,
+            localCarLife: Boolean = false,
+        ) {
+            val intent = Intent(context, CarPlusBridgeService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_SOURCE_ONLY, sourceOnly)
+                .putExtra(EXTRA_LOCAL_CARLIFE, localCarLife)
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
             else context.startService(intent)
+        }
+
+        fun applyCarLifeSource(
+            context: android.content.Context,
+            source: CarlifeSourceResolution,
+        ) {
+            context.startService(
+                Intent(context, CarPlusBridgeService::class.java)
+                    .setAction(ACTION_APPLY_CARLIFE_SOURCE)
+                    .putExtra(EXTRA_SOURCE_WIDTH, source.width)
+                    .putExtra(EXTRA_SOURCE_HEIGHT, source.height),
+            )
         }
 
         fun stop(context: android.content.Context) {

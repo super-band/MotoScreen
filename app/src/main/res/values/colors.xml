@@ -1,47 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="app_background_top">#FAFAFB</color>
-    <color name="app_background_bottom">#EDEFF2</color>
+    <color name="app_background_top">#F7F8FA</color>
+    <color name="app_background_bottom">#ECEFF3</color>
 
     <color name="surface_card">#FFFFFF</color>
-    <color name="surface_preview">#F2F3F6</color>
-    <color name="text_on_video">#C9CDD3</color>
-    <color name="stroke_card">#E4E7EB</color>
-    <color name="stroke_preview">#E0E3E7</color>
+    <color name="surface_preview">#EDEFF3</color>
+    <color name="text_on_video">#B9C6D2</color>
+    <color name="stroke_card">#E1E5EA</color>
+    <color name="stroke_preview">#D5DAE1</color>
 
-    <color name="text_heading">#17181A</color>
-    <color name="text_body">#55585C</color>
-    <color name="text_label">#8A8E94</color>
-    <color name="text_muted">#9CA0A6</color>
+    <color name="text_heading">#15171A</color>
+    <color name="text_body">#666A70</color>
+    <color name="text_label">#7A7E84</color>
+    <color name="text_muted">#8A8D92</color>
 
-    <color name="accent_primary">#FF6900</color>
+    <color name="accent_primary">#258BFF</color>
     <color name="accent_on_primary">#FFFFFF</color>
-    <color name="action_stopped">#55585C</color>
+    <color name="action_stopped">#22252A</color>
     <color name="text_on_stopped">#FFFFFF</color>
 
-    <color name="success">#2BA471</color>
-    <color name="warning">#E6A23C</color>
-    <color name="error">#E54545</color>
-    <color name="status_off">#9CA0A6</color>
+    <color name="success">#168A62</color>
+    <color name="warning">#925800</color>
+    <color name="error">#B3261E</color>
+    <color name="status_off">#617589</color>
 
-    <color name="button_secondary_surface">#F0F1F3</color>
-    <color name="button_secondary_text">#26282B</color>
-    <color name="button_secondary_stroke">#E3E5E8</color>
-
-    <color name="chip_surface">#FFF1E6</color>
-    <color name="chip_text">#E85D00</color>
+    <color name="button_secondary_surface">#E6E9EE</color>
+    <color name="button_secondary_text">#202327</color>
+    <color name="button_secondary_stroke">#D3D9E1</color>
 
     <color name="dialog_surface">#FFFFFF</color>
-    <color name="dialog_stroke">#E4E7EB</color>
-    <color name="dialog_title">#17181A</color>
-    <color name="dialog_message">#55585C</color>
-    <color name="dialog_hint">#8A8E94</color>
-    <color name="dialog_action">#FF6900</color>
-    <color name="dialog_action_pressed">#E05E00</color>
-    <color name="dialog_action_disabled">#C4C7CC</color>
-    <color name="dialog_input_surface">#F5F6F8</color>
-    <color name="dialog_input_text">#17181A</color>
-    <color name="dialog_input_hint">#8A8E94</color>
-    <color name="dialog_input_stroke">#E0E3E7</color>
-    <color name="dialog_code_text">#26282B</color>
+    <color name="dialog_stroke">#C8D7E4</color>
+    <color name="dialog_title">#152431</color>
+    <color name="dialog_message">#4C5F72</color>
+    <color name="dialog_hint">#718497</color>
+    <color name="dialog_action">#258BFF</color>
+    <color name="dialog_action_pressed">#0F6FDB</color>
+    <color name="dialog_action_disabled">#97A8B8</color>
+    <color name="dialog_input_surface">#F4F8FB</color>
+    <color name="dialog_input_text">#182736</color>
+    <color name="dialog_input_hint">#718497</color>
+    <color name="dialog_input_stroke">#C5D4E1</color>
+    <color name="dialog_code_text">#263747</color>
 </resources>

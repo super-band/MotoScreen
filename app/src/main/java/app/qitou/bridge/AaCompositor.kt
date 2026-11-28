@@ -108,7 +108,7 @@ class AaCompositor(private val log: (String) -> Unit) {
     @Volatile private var vpY = 0
     @Volatile private var vpW = 0
     @Volatile private var vpH = 0
-    @Volatile private var fitMode: ScreenFit = ScreenFit.STRETCH
+    @Volatile private var fitMode: ScreenFit = ScreenFit.FILL
     @Volatile private var safeInsets: CanvasInsets = CanvasInsets()
 
     private val texMatrix = FloatArray(16)

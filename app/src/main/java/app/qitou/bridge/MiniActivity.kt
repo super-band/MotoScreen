@@ -635,6 +635,7 @@ class MiniActivity : ComponentActivity() {
         }
         bikePreview = TextureView(this).apply {
             contentDescription = "模拟车机端效果预览"
+            setOnTouchListener { view, event -> handlePreviewTouch(view, event) }
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(
                     surfaceTexture: SurfaceTexture,
@@ -686,6 +687,16 @@ class MiniActivity : ComponentActivity() {
         root.addView(
             outputFrame,
             linearParams(height = responsivePreviewHeight(220), bottom = 14),
+        )
+        root.addView(
+            secondaryButton("全屏操作画面") {
+                if (MiniRuntime.pipeline == null || !MiniState.running) {
+                    Toast.makeText(this, "请先启动模拟输出", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(Intent(this, ControlActivity::class.java))
+                }
+            },
+            linearParams(height = 50, bottom = 14),
         )
         root.addView(hero, linearParams(bottom = 14))
         return scroll
@@ -2396,27 +2407,9 @@ class MiniActivity : ComponentActivity() {
         return true
     }
 
-    private fun mapPoint(x: Float, y: Float, w: Int, h: Int): Pair<Int, Int>? {
-        if (w <= 0 || h <= 0) return null
-        val sourceAspect = MiniState.sourceWidth.toFloat() / MiniState.sourceHeight
-        val viewAspect = w.toFloat() / h
-        val drawW: Float
-        val drawH: Float
-        if (sourceAspect > viewAspect) {
-            drawW = w.toFloat()
-            drawH = drawW / sourceAspect
-        } else {
-            drawH = h.toFloat()
-            drawW = drawH * sourceAspect
-        }
-        val left = (w - drawW) / 2f
-        val top = (h - drawH) / 2f
-        if (x < left || x >= left + drawW || y < top || y >= top + drawH) return null
-        return (((x - left) * MiniState.sourceWidth / drawW).toInt()
-            .coerceIn(0, MiniState.sourceWidth - 1)) to
-            (((y - top) * MiniState.sourceHeight / drawH).toInt()
-                .coerceIn(0, MiniState.sourceHeight - 1))
-    }
+    /** Crop-aware view→source mapping (see AaCompositor.mapPreviewToSource). */
+    private fun mapPoint(x: Float, y: Float, w: Int, h: Int): Pair<Int, Int>? =
+        MiniRuntime.pipeline?.mapPreviewToSource(x, y, w, h)
 
     private fun render() {
         if (!::status.isInitialized) return

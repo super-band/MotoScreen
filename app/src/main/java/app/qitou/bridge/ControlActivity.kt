@@ -7,8 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.TextureView
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -25,7 +26,8 @@ import kotlin.math.abs
  * in our own process when the phone display is turned off.
  */
 class ControlActivity : Activity() {
-    private lateinit var preview: SurfaceView
+    private lateinit var preview: TextureView
+    private var previewSurface: Surface? = null
     private lateinit var fps: TextView
     private var attached = false
     private var lastX = 0
@@ -51,16 +53,45 @@ class ControlActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
 
-        preview = SurfaceView(this).apply {
+        // TextureView (not SurfaceView): the in-app preview path is proven to render on this
+        // fork while the SurfaceView window surface stayed black on the MIUI theme.
+        preview = TextureView(this).apply {
             setBackgroundColor(Color.BLACK)
-            holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) = Unit
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                ) {
+                    surfaceTexture.setDefaultBufferSize(
+                        if (width > 0) width else 1280,
+                        if (height > 0) height else 720,
+                    )
                     attach()
                 }
 
-                override fun surfaceDestroyed(holder: SurfaceHolder) = detach()
-            })
+                override fun onSurfaceTextureSizeChanged(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                ) {
+                    surfaceTexture.setDefaultBufferSize(
+                        if (width > 0) width else 1280,
+                        if (height > 0) height else 720,
+                    )
+                    if (attached) {
+                        detach()
+                    }
+                    attach()
+                }
+
+                override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                    detach()
+                    return true
+                }
+
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+            }
             setOnTouchListener(::onTouch)
         }
 
@@ -97,10 +128,6 @@ class ControlActivity : Activity() {
                     topMargin = dp(14)
                 },
             )
-        }
-        if (MiniState.localCarLife) {
-            exit.visibility = android.view.View.GONE
-            fps.visibility = android.view.View.GONE
         }
         setContentView(root)
         hideSystemUi()
@@ -157,18 +184,22 @@ class ControlActivity : Activity() {
 
     private fun attach() {
         val pipe = MiniRuntime.pipeline
-        val holder = preview.holder
-        if (attached || pipe == null || holder.surface?.isValid != true) return
-        val frame = holder.surfaceFrame
-        val w = if (frame.width() > 0) frame.width() else 1280
-        val h = if (frame.height() > 0) frame.height() else 720
-        pipe.attachPreview(holder.surface, w, h)
+        if (attached || pipe == null) return
+        val texture = preview.surfaceTexture ?: return
+        val w = if (preview.width > 0) preview.width else 1280
+        val h = if (preview.height > 0) preview.height else 720
+        texture.setDefaultBufferSize(w, h)
+        val surface = Surface(texture)
+        previewSurface = surface
+        pipe.attachPreview(surface, w, h)
         attached = true
     }
 
     private fun detach() {
         if (!attached) return
         runCatching { MiniRuntime.pipeline?.clearPreview() }
+        runCatching { previewSurface?.release() }
+        previewSurface = null
         attached = false
     }
 

@@ -216,13 +216,14 @@ internal class HandlebarController(
 
         requestFocus()
         pinnedVolume = safeVolume()
-        volumeObserver = object : ContentObserver(handler) {
+        val observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) = onVolumeChanged()
         }
+        volumeObserver = observer
         context.contentResolver.registerContentObserver(
             Settings.System.CONTENT_URI,
             true,
-            volumeObserver,
+            observer,
         )
         handler.postDelayed(keepAlive, KEEP_ALIVE_MS)
         keyEventCount = 0

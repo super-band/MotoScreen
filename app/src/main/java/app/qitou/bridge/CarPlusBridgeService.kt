@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.view.WindowManager
+import app.qitou.bridge.carplus.CarPlusLauncher
 import app.qitou.bridge.carplus.CarPlusVideoReceiver
 import app.qitou.bridge.sender.SenderRouter
 
@@ -148,8 +149,18 @@ class CarPlusBridgeService : Service() {
         MiniState.running = true
         MiniState.serviceActive = true
         MiniState.update("正在启动 CarLife 接收")
-        // 发送端检测与拉起统一走 SenderRouter（小米 CarWith 优先，百度 CarLife+ / OPPO Car+ 兜底）。
-        val senderLaunched = SenderRouter.launch(applicationContext, MiniState::log, force = false)
+        // 模拟输出只在本机预览，不主动把 CarWith/CarLife 拉到前台；普通投送和
+        // 本地 CarLife 才需要发送端，并且只在这里拉起一次。
+        val needsSender = !sourceOnly || localCarLife
+        val senderLaunched = when {
+            !needsSender -> {
+                MiniState.log("[SENDER] 模拟输出不主动拉起发送端")
+                true
+            }
+            CarPlusLauncher.canUseHonorLocalPresentation(applicationContext) ->
+                CarPlusLauncher.launchHonorLocalPresentation(applicationContext, MiniState::log)
+            else -> SenderRouter.launch(applicationContext, MiniState::log, force = false)
+        }
         if (!senderLaunched) {
             // 发送端未安装/拉起失败时不要启动接收循环，否则只会无限探测端口
             MiniState.update("未安装发送端或启动失败，请安装小米 CarWith 或百度 CarLife+ 后重新启动")
@@ -404,7 +415,7 @@ class CarPlusBridgeService : Service() {
 
     private fun notification(text: String): Notification =
         Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(R.drawable.ic_notification_qitou)
             .setContentTitle(Brand.CHINESE_NAME)
             .setContentText(text)
             .setOngoing(true)

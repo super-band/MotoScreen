@@ -926,7 +926,7 @@ class MiniActivity : ComponentActivity() {
             visibility = View.GONE
         }
         audioBody.addView(bodyText(
-            "只调整骑投内的混音；系统音量和车机蓝牙音量仍由对应设备控制。",
+            "只调整机车投屏内的混音；系统音量和车机蓝牙音量仍由对应设备控制。",
         ))
         mediaVolumeSeek = SeekBar(this).apply {
             max = 100
@@ -2009,7 +2009,7 @@ class MiniActivity : ComponentActivity() {
             if (ignoringOptimization) color(R.color.success) else color(R.color.warning),
         )
         batteryCard.addView(TextView(this).apply {
-            text = "防止 Android 在手机息屏后暂停骑投的后台网络。"
+            text = "防止 Android 在手机息屏后暂停机车投屏的后台网络。"
             setTextColor(color(R.color.dialog_message))
             textSize = 13f
             setPadding(0, dp(8), 0, 0)
@@ -2193,7 +2193,7 @@ class MiniActivity : ComponentActivity() {
     private fun showHonorConnectionGuideToast() {
         Toast.makeText(
             applicationContext,
-            "请在荣耀车联中选择“无线 WLAN 连接” → 点击“开始连接” → 看到车联桌面后返回骑投",
+            "请在荣耀车联中选择“无线 WLAN 连接” → 点击“开始连接” → 看到车联桌面后返回机车投屏",
             Toast.LENGTH_LONG,
         ).show()
     }

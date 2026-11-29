@@ -255,7 +255,7 @@ internal class HandlebarController(
     private fun initOnMainThread() {
         if (!started) return
         try {
-            val s = MediaSession(context, "QITOU Handlebar")
+            val s = MediaSession(context, "${Brand.CHINESE_NAME} Handlebar")
             s.setFlags(
                 MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
                     MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
@@ -263,7 +263,7 @@ internal class HandlebarController(
             s.setCallback(callback)
             s.setMetadata(
                 MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, "QITOU")
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, Brand.CHINESE_NAME)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, "Handlebar")
                     .build(),
             )

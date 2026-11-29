@@ -1,5 +1,5 @@
-骑投 QITOU
-==========
+机车投屏 Moto Screen
+====================
 
 Copyright (C) 2026 QITOU contributors.
 
@@ -121,8 +121,8 @@ https://github.com/iamr0s/carvex-android
 
 CarWithin acknowledgement
 
-骑投 QITOU thanks CarWithin and its author xmz28. CarWithin's iOS +
+机车投屏 Moto Screen thanks CarWithin and its author xmz28. CarWithin's iOS +
 CarPlay/CarLife integration work provided useful product-design and
-protocol-research inspiration for 骑投 QITOU:
+protocol-research inspiration for this project from upstream QITOU:
 https://github.com/xmz28/CarWithin
 

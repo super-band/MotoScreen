@@ -32,11 +32,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.qitou.mi"
+        applicationId = "com.jiche.carwith.screen"
         minSdk = 29
         targetSdk = 36
-        versionCode = 113
-        versionName = "1.0-beta14"
+        versionCode = 115
+        versionName = "1.0-beta16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

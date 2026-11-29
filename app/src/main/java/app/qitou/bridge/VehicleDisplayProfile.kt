@@ -2,6 +2,16 @@ package app.qitou.bridge
 
 import android.content.Context
 
+/** MotoPlay/PXC dashboards reserve part of the reported canvas for their own status bar. */
+object MotoPlayInsets {
+    fun bottom(canvasH: Int): Int = when {
+        canvasH == 386 -> 64
+        canvasH >= 480 -> 40
+        canvasH >= 384 -> 80
+        else -> (canvasH * 80 / 384).coerceIn(24, 80)
+    }
+}
+
 enum class DisplayScaleMode(
     val storageValue: String,
     val label: String,
@@ -166,6 +176,27 @@ object VehicleDisplayProfileStore {
             .edit()
             .putInt("${key}_reported_width", width)
             .putInt("${key}_reported_height", height)
+            .apply()
+    }
+
+    /** Full PXC-reported canvas, including the dashboard's bottom status-bar area. */
+    fun loadReportedFullCanvas(context: Context): Pair<Int, Int>? {
+        val key = vehicleKey(context)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val width = prefs.getInt("${key}_reported_full_width", 0)
+        val height = prefs.getInt("${key}_reported_full_height", 0)
+        return (width to height).takeIf {
+            width in 240..1920 && height in 240..1080
+        }
+    }
+
+    fun saveReportedFullCanvas(context: Context, width: Int, height: Int) {
+        if (width !in 240..1920 || height !in 240..1080) return
+        val key = vehicleKey(context)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt("${key}_reported_full_width", width)
+            .putInt("${key}_reported_full_height", height)
             .apply()
     }
 

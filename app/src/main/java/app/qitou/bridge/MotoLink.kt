@@ -405,15 +405,9 @@ class MotoLink(
         }
     }
 
-    /** 480-high panels (450SR / 150SC-F) use a 40px strip; CF450 384-high keeps 80px. */
-    private fun motoplayBottomInset(canvasH: Int): Int = when {
-        canvasH >= 480 -> 40
-        canvasH >= 384 -> 80
-        else -> (canvasH * 80 / 384).coerceIn(24, 80)
-    }
-
     private fun motoplayProfile(width: Int, height: Int): String = when {
         width == 800 && height == 384 -> "CF450/450MT"
+        width == 800 && height == 386 -> "450SR 5\""
         width == 800 && height == 480 -> "450SR 5\""
         width == 1024 && height == 480 -> "450SR 6.2\"/150SC-F"
         width == 1280 && height == 480 -> "MotoPlay 1280x480"
@@ -425,15 +419,15 @@ class MotoLink(
             16 -> {
                 val config = PxcCaptureConfigurationParser.parse(body)
                 captureSeen = true
-                // 450SR / 150SC-F 等车型上报的是自己的真实画布，不能继续写死 800x384。
-                // 保留底部 80px 仪表安全区：编码画布用完整上报值，源请求扣掉安全区，
-                // 这样车机画布和源画面都按车型自适应。
+                // 上报画布是完整仪表画面；编码画布用完整值，源请求扣掉仪表状态栏。
+                // 同时缓存完整画布，避免 CarLife 接收端重启后被 800x384 兜底值覆盖。
                 val canvasW = config.width.coerceIn(240, 1920)
                 val canvasH = config.height.coerceIn(240, 1080)
                 val preferredBottom = VehicleDisplayProfileStore.load(context).insets.bottom
-                    .takeIf { it > 0 } ?: motoplayBottomInset(canvasH)
+                    .takeIf { it > 0 } ?: MotoPlayInsets.bottom(canvasH)
                 val bottomInset = preferredBottom.coerceAtMost(canvasH - 240)
                 val contentH = (canvasH - bottomInset).coerceAtLeast(240)
+                VehicleDisplayProfileStore.saveReportedFullCanvas(context, canvasW, canvasH)
                 val sourceChanged = VehicleDisplayProfileStore.applyReportedCanvasToSource(
                     context,
                     canvasW,

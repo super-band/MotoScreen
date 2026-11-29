@@ -209,11 +209,17 @@ class CarPlusBridgeService : Service() {
             onReady = {
                 if (!videoLive) {
                     videoLive = true
+                    val reported = VehicleDisplayProfileStore.loadReportedFullCanvas(applicationContext)
+                    val canvasW = reported?.first ?: 800
+                    val canvasH = reported?.second ?: 384
+                    val preferredBottom = VehicleDisplayProfileStore.load(applicationContext)
+                        .insets.bottom.takeIf { it > 0 } ?: MotoPlayInsets.bottom(canvasH)
+                    val bottomInset = preferredBottom.coerceAtMost(canvasH - 240)
                     pipeline?.configureBikeCanvas(
-                        800,
-                        384,
+                        canvasW,
+                        canvasH,
                         ScreenFit.STRETCH,
-                        CanvasInsets(bottom = 80),
+                        CanvasInsets(bottom = bottomInset),
                     )
                     if (motoLink?.isRunning != true) {
                         runCatching { motoLink?.stop() }
@@ -230,7 +236,10 @@ class CarPlusBridgeService : Service() {
                         }
                     }
                     MiniState.update("CarLife 画面已接收 · 正在连接 MotoPlay")
-                    MiniState.setCar("CarLife 画面已接收 · 800×384", Stage.OK)
+                    MiniState.setCar(
+                        "CarLife 画面已接收 · ${canvasW}×${canvasH} · 下安全区$bottomInset",
+                        Stage.OK,
+                    )
                     updateNotification("CarLife 画面已接收 · 正在投送")
                     startHandlebar()
                 }

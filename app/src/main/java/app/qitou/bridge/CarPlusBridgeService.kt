@@ -406,7 +406,7 @@ class CarPlusBridgeService : Service() {
         Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_qitou)
             .setColor(0xFFFF6A00.toInt())
-            .setLargeIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setLargeIcon(Icon.createWithResource(this, R.drawable.ic_notification_large))
             .setContentTitle(Brand.CHINESE_NAME)
             .setContentText(text)
             .setOngoing(true)

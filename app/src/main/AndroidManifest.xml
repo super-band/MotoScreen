@@ -41,6 +41,8 @@
         <!-- 发送端自动探测：小米 CarWith（本分支默认）/ 百度 CarLife+ / OPPO Car+ 系列 -->
         <package android:name="com.miui.carlink" />
         <package android:name="com.baidu.carlife" />
+        <package android:name="com.baidu.carlife.xiaomi" />
+        <package android:name="com.baidu.carlife.vivo" />
         <package android:name="com.oplus.ocar" />
         <package android:name="com.coloros.ocar" />
         <package android:name="com.oppo.ocar" />

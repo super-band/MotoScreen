@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.view.Surface
 import app.qitou.bridge.MiniState
+import app.qitou.bridge.ProcessNetworkBinding
 import app.qitou.bridge.Stage
 import app.qitou.bridge.aa.AaLog
 import app.qitou.bridge.aa.VideoDecoder
@@ -15,7 +16,6 @@ import java.io.DataInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
-import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import java.util.ArrayDeque
@@ -27,8 +27,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.withLock
 
 /**
- * Connects to OPPO Car+'s local CarLife sender and feeds its H.264 stream into the
- * same decoder-to-compositor path previously used by Android Auto.
+ * Connects to an installed phone-side CarLife host's local sender and feeds its
+ * H.264 stream into the same decoder-to-compositor path previously used by Android Auto.
  */
 class CarPlusVideoReceiver(
     private val context: Context,
@@ -761,37 +761,37 @@ class CarPlusVideoReceiver(
     }
 
     /**
-     * 发送端探测目标：回环 + 本机所有 IPv4。CarWith 等发送端可能只把协议服务绑在
-     * Wi-Fi 网卡地址上（真实车机走网络连过来），只探 127.0.0.1 会永远探空。
-     * Bike Wi-Fi is bound to the whole process after video starts; probing must
-     * happen without that binding, matching the AA receiver workaround.
+     * 发送端探测目标：回环优先，再 Wi-Fi / P2P / 其他本机私网 IPv4。
+     * CarWith 等发送端可能只把协议服务绑在 Wi-Fi 网卡地址上，只探 127.0.0.1 会探空。
+     * 地址数量和范围都加上限，避免扫描到无关网段或对端设备。
      */
     private fun senderAddresses(): List<String> {
-        val addrs = linkedSetOf("127.0.0.1")
+        val wifi = mutableListOf<String>()
+        val other = mutableListOf<String>()
         try {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return addrs.toList()
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+                ?: return listOf("127.0.0.1")
             for (ni in java.util.Collections.list(interfaces)) {
                 if (!ni.isUp || ni.isLoopback) continue
+                val target = if (LocalCarLifeAddresses.isWifiInterface(ni.name)) wifi else other
                 for (ia in java.util.Collections.list(ni.inetAddresses)) {
-                    if (ia is Inet4Address) addrs.add(ia.hostAddress)
+                    if (ia is Inet4Address) target.add(ia.hostAddress)
                 }
             }
         } catch (_: Exception) {
+            // Keep loopback only when interface enumeration is unavailable.
         }
-        return addrs.toList()
+        return LocalCarLifeAddresses.candidates(wifi, other)
     }
 
-    private fun connectSender(address: String, port: Int): Socket {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val bound = try { cm?.boundNetworkForProcess } catch (_: Exception) { null }
-        try {
-            if (bound != null) try { cm?.bindProcessToNetwork(null) } catch (_: Exception) {}
-            return Socket().apply {
-                tcpNoDelay = true
-                connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
-            }
-        } finally {
-            if (bound != null) try { cm?.bindProcessToNetwork(bound) } catch (_: Exception) {}
+    private fun connectSender(
+        address: String,
+        port: Int,
+        timeoutMs: Int = CONNECT_TIMEOUT_MS,
+    ): Socket {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        return ProcessNetworkBinding.withoutBinding(cm) {
+            connectLocalCarLifeSocket(address, port, timeoutMs, prepare = {})
         }
     }
 

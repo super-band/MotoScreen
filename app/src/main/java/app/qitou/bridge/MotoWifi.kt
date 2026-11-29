@@ -73,7 +73,7 @@ object MotoWifi {
                     network = existing
                     connecting = false
                     reconnectAttempts = 0
-                    runCatching { cm.bindProcessToNetwork(existing) }
+                    ProcessNetworkBinding.set(cm, existing)
                     MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
                     main.post { readyCallback?.invoke() }
                     return
@@ -109,7 +109,7 @@ object MotoWifi {
                 connecting = false
                 reconnectAttempts = 0
                 reconnectScheduled = false
-                runCatching { cm.bindProcessToNetwork(net) }
+                ProcessNetworkBinding.set(cm, net)
                 MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
                 MiniState.log("[WIFI] joined ${vehicle.ssid}")
                 main.post { readyCallback?.invoke() }
@@ -129,7 +129,7 @@ object MotoWifi {
                 if (network != net) return
                 network = null
                 connecting = false
-                runCatching { cm.bindProcessToNetwork(null) }
+                ProcessNetworkBinding.set(cm, null)
                 MiniState.setWifi("车机 Wi-Fi 已断开", Stage.ERROR)
                 MiniState.log("[WIFI] ${vehicle.ssid} lost")
                 scheduleReconnect(app, "lost")
@@ -182,7 +182,7 @@ object MotoWifi {
         errorCallback = null
         desired = null
         network = null
-        runCatching { cm?.bindProcessToNetwork(null) }
+        ProcessNetworkBinding.set(cm, null)
     }
 
     private fun unregister(cm: ConnectivityManager?, preserveState: Boolean) {

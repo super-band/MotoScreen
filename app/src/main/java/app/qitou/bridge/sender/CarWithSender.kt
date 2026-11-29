@@ -2,6 +2,7 @@
 package app.qitou.bridge.sender
 
 import android.content.Context
+import app.qitou.bridge.carplus.CarPlusLauncher
 
 /**
  * 小米 CarWith（com.miui.carlink）发送端。CarWith 的「CarLife 组件」在
@@ -29,7 +30,8 @@ object CarWithSender : Sender {
             context.packageManager.getPackageInfo(PKG, 0).versionName
         }.getOrNull() ?: "?"
         log("[SENDER] installed CarWith package: $PKG version=$version")
-        val ok = launchSenderApp(context, PKG, "小米 CarWith", log)
+        val ok = CarPlusLauncher.launchXiaomiCarWith(context, log) ||
+            launchSenderApp(context, PKG, "小米 CarWith", log)
         if (ok) {
             log("[SENDER] 小米 CarWith 已拉起，请在其界面进入「CarLife → 无线连接」")
         } else {

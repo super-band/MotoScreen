@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.view.WindowManager
+import android.widget.RemoteViews
 import app.qitou.bridge.carplus.CarPlusVideoReceiver
 import app.qitou.bridge.sender.SenderRouter
 
@@ -402,13 +403,21 @@ class CarPlusBridgeService : Service() {
         )
     }
 
-    private fun notification(text: String): Notification =
-        Notification.Builder(this, CHANNEL)
+    private fun notification(text: String): Notification {
+        val content = RemoteViews(packageName, R.layout.notification_qitou).apply {
+            setImageViewResource(R.id.notification_icon, R.drawable.ic_notification_large)
+            setTextViewText(R.id.notification_title, Brand.CHINESE_NAME)
+            setTextViewText(R.id.notification_text, text)
+        }
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_qitou)
             .setColor(0xFFFF6A00.toInt())
             .setLargeIcon(Icon.createWithResource(this, R.drawable.ic_notification_large))
             .setContentTitle(Brand.CHINESE_NAME)
             .setContentText(text)
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(content)
+            .setCustomBigContentView(content)
             .setOngoing(true)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -432,6 +441,7 @@ class CarPlusBridgeService : Service() {
                 ).build(),
             )
             .build()
+    }
 
     private fun acquireLocks() {
         acquireWakeLock()

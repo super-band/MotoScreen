@@ -32,11 +32,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.qitou.bridge"
+        applicationId = "app.qitou.mi"
         minSdk = 29
         targetSdk = 36
-        versionCode = 112
-        versionName = "1.0-beta13"
+        versionCode = 113
+        versionName = "1.0-beta14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

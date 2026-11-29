@@ -35,4 +35,7 @@ internal object A2dpReconnectPolicy {
         2 -> 60_000L
         else -> Long.MAX_VALUE
     }
+
+    fun nextAttemptAt(now: Long, attempts: Int): Long =
+        if (attempts >= MAX_ATTEMPTS) Long.MAX_VALUE else now + delayAfterAttempt(attempts)
 }

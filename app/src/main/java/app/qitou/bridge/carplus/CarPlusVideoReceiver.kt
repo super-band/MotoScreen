@@ -18,6 +18,7 @@ import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,6 +46,7 @@ class CarPlusVideoReceiver(
 ) {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 1_500
+        private const val DISCOVERY_TIMEOUT_MS = 30_000L
         private const val VERSION_TIMEOUT_MS = 15_000L
         private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
         private const val MAX_AUDIO_BYTES = 2 * 1024 * 1024
@@ -286,10 +288,19 @@ class CarPlusVideoReceiver(
         log("[CAR+] probing CarLife sender ports on ${addrs.joinToString("/")} …")
         MiniState.setCar("正在寻找 CarLife 发送端", Stage.WAIT)
 
-        for (port in CarPlusProtocol.PORTS) {
+        val probeBudget = CarLifeProbeBudget(DISCOVERY_TIMEOUT_MS) {
+            SystemClock.elapsedRealtime()
+        }
+        connectLoop@ for (port in CarPlusProtocol.PORTS) {
             for (addr in addrs) {
+                val timeoutMs = try {
+                    probeBudget.timeoutMs(CONNECT_TIMEOUT_MS)
+                } catch (_: SocketTimeoutException) {
+                    log("[CAR+] CarLife discovery deadline reached")
+                    break@connectLoop
+                }
                 try {
-                    val socket = connectSender(addr, port)
+                    val socket = connectSender(addr, port, timeoutMs)
                     sockets[port] = socket
                     if (port == CarPlusProtocol.PORT_CMD) {
                         senderAddr = addr

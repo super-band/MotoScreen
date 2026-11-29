@@ -173,11 +173,7 @@ class BluetoothA2dpKeeper(
                 ) {
                     connectionAttempts++
                     val accepted = connect(device, state)
-                    nextAttemptAt = if (connectionAttempts >= A2dpReconnectPolicy.MAX_ATTEMPTS) {
-                        Long.MAX_VALUE
-                    } else {
-                        now + A2dpReconnectPolicy.delayAfterAttempt(connectionAttempts)
-                    }
+                    nextAttemptAt = A2dpReconnectPolicy.nextAttemptAt(now, connectionAttempts)
                     MiniState.setBluetooth(
                         if (accepted) {
                             "A2DP 未连接，已请求系统连接"

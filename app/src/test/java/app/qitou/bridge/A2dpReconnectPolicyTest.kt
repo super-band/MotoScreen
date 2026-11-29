@@ -38,4 +38,11 @@ class A2dpReconnectPolicyTest {
         assertEquals(60_000L, A2dpReconnectPolicy.delayAfterAttempt(2))
         assertEquals(Long.MAX_VALUE, A2dpReconnectPolicy.delayAfterAttempt(3))
     }
+
+    @Test
+    fun nextAttemptTimeUsesBackoffAndStopsAfterThirdAttempt() {
+        assertEquals(115_000L, A2dpReconnectPolicy.nextAttemptAt(100_000L, 1))
+        assertEquals(160_000L, A2dpReconnectPolicy.nextAttemptAt(100_000L, 2))
+        assertEquals(Long.MAX_VALUE, A2dpReconnectPolicy.nextAttemptAt(100_000L, 3))
+    }
 }

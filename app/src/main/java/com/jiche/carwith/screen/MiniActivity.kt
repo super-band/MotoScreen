@@ -798,6 +798,11 @@ class MiniActivity : ComponentActivity() {
                 "项目源码、更新记录和功能建议均在 GitHub 维护。\n" +
                 "欢迎提交 Issue 或 Pull Request。",
         ), linearParams(bottom = 8))
+        root.addView(infoCard(
+            "上游与致谢",
+            "本项目基于 QITOU（https://github.com/yuppiesnotzhuhao/QITOU）二次开发。\n" +
+                "同时感谢 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目。",
+        ), linearParams(bottom = 8))
         val appInfo = packageManager.getApplicationInfo(packageName, 0)
         val buildKind = if (
             (appInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -812,10 +817,13 @@ class MiniActivity : ComponentActivity() {
                 "架构：${Build.SUPPORTED_ABIS.joinToString()}",
         ), linearParams(bottom = 8))
         root.addView(secondaryButton("打开 GitHub 项目") {
-            openExternalUrl("https://github.com/super-band/QITOU-MI")
+            openExternalUrl("https://github.com/super-band/MotoScreen")
         }, linearParams(height = 48, bottom = 4))
         root.addView(secondaryButton("提交问题或功能建议") {
-            openExternalUrl("https://github.com/super-band/QITOU-MI/issues")
+            openExternalUrl("https://github.com/super-band/MotoScreen/issues")
+        }, linearParams(height = 48, bottom = 4))
+        root.addView(secondaryButton("打开 QITOU 上游项目") {
+            openExternalUrl("https://github.com/yuppiesnotzhuhao/QITOU")
         }, linearParams(height = 48, bottom = 12))
         root.addView(infoCard(
             "手机车联兼容性",

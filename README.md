@@ -3,7 +3,7 @@
 把手机画面和声音投送到 **春风 CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 桥接工具。
 
 - 作者：super-band
-- 项目地址：https://github.com/super-band/QITOU-MI
+- 项目地址：https://github.com/super-band/MotoScreen
 
 本仓库基于 [yuppiesnotzhuhao/QITOU](https://github.com/yuppiesnotzhuhao/QITOU)（AGPL-3.0）二次开发，
 将发送端从 OPPO Car+ 扩展为 **百度 CarLife+**，使小米及其他非 OPPO 机型可用。
@@ -60,7 +60,7 @@
 ## 从源码构建
 
 ```bash
-git clone https://github.com/super-band/QITOU-MI.git
+git clone https://github.com/super-band/MotoScreen.git
 cd MotoScreen
 # Android Studio 打开，Sync 后 Build → Build APK
 # 或命令行：

@@ -15,7 +15,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.view.WindowManager
-import android.widget.RemoteViews
 import app.qitou.bridge.carplus.CarPlusVideoReceiver
 import app.qitou.bridge.sender.SenderRouter
 
@@ -44,6 +43,8 @@ class CarPlusBridgeService : Service() {
         super.onCreate()
         MiniState.attach(applicationContext)
         createChannel()
+        // Drop the pre-v2 foreground notification so SystemUI re-reads the small icon.
+        getSystemService(NotificationManager::class.java).cancel(LEGACY_NOTIFICATION_ID)
         logDeviceDiagnostics()
     }
 
@@ -403,21 +404,13 @@ class CarPlusBridgeService : Service() {
         )
     }
 
-    private fun notification(text: String): Notification {
-        val content = RemoteViews(packageName, R.layout.notification_qitou).apply {
-            setImageViewResource(R.id.notification_icon, R.drawable.ic_notification_large)
-            setTextViewText(R.id.notification_title, Brand.CHINESE_NAME)
-            setTextViewText(R.id.notification_text, text)
-        }
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification_qitou)
+    private fun notification(text: String): Notification =
+        Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification_symbol)
             .setColor(0xFFFF6A00.toInt())
             .setLargeIcon(Icon.createWithResource(this, R.drawable.ic_notification_large))
             .setContentTitle(Brand.CHINESE_NAME)
             .setContentText(text)
-            .setStyle(Notification.DecoratedCustomViewStyle())
-            .setCustomContentView(content)
-            .setCustomBigContentView(content)
             .setOngoing(true)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -441,7 +434,6 @@ class CarPlusBridgeService : Service() {
                 ).build(),
             )
             .build()
-    }
 
     private fun acquireLocks() {
         acquireWakeLock()
@@ -496,8 +488,9 @@ class CarPlusBridgeService : Service() {
         const val EXTRA_LOCAL_CARLIFE = "local_carlife"
         const val EXTRA_SOURCE_WIDTH = "source_width"
         const val EXTRA_SOURCE_HEIGHT = "source_height"
-        private const val CHANNEL = "qitou_bridge"
-        private const val NOTIFICATION_ID = 41
+        private const val CHANNEL = "qitou_bridge_v2"
+        private const val NOTIFICATION_ID = 42
+        private const val LEGACY_NOTIFICATION_ID = 41
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
         private const val WAKE_LOCK_RENEW_MS = 8 * 60 * 1000L
 

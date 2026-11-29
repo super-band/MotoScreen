@@ -2183,8 +2183,7 @@ class MiniActivity : ComponentActivity() {
             sourceOnly = sourceOnly,
             localCarLife = localCarLife,
         )
-        // Sender launch is centralized in CarPlusBridgeService so simulation output
-        // stays in-app and normal/local sessions prompt exactly once.
+        CarPlusLauncher.launch(this, MiniState::log)
         if (CarPlusLauncher.canUseHonorLocalPresentation(this)) {
             showHonorConnectionGuideToast()
         }

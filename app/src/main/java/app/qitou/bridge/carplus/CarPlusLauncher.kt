@@ -20,13 +20,6 @@ object CarPlusLauncher {
     private const val CARLIFE_PLUS_ACTIVITY =
         "com.baidu.carlife.CarlifeActivity"
     private const val XIAOMI_CARWITH_PACKAGE = "com.miui.carlink"
-    private const val XIAOMI_CARWITH_HOME_ACTIVITY =
-        "com.carwith.launcher.settings.phone.UCarScreenSettingsActivity"
-    private const val XIAOMI_CARWITH_HOME_ACTION =
-        "miui.intent.action.UCAR_APP_SETTINGS"
-    private const val XIAOMI_CARLIFE_PACKAGE = "com.baidu.carlife.xiaomi"
-    private const val BAIDU_CARLIFE_PACKAGE = "com.baidu.carlife"
-    private const val BAIDU_CARLIFE_ACTIVITY = "com.baidu.carlife.CarlifeActivity"
     private const val VIVO_CAR_PACKAGE = "com.vivo.car.networking"
     private const val VIVO_CAR_LAUNCHER_PACKAGE = "com.vivo.carlauncher"
     private const val HONOR_AUTO_PACKAGE = "com.hihonor.auto"
@@ -61,9 +54,6 @@ object CarPlusLauncher {
         isHonorDevice() &&
             isInstalled(context, CARLIFE_PLUS_PACKAGE) &&
             isInstalled(context, HONOR_AUTO_PACKAGE)
-
-    fun canUseXiaomiCarWith(context: Context): Boolean =
-        isXiaomiDevice() && isInstalled(context, XIAOMI_CARWITH_PACKAGE)
 
     fun connectedHostLabel(context: Context): String = when {
         canUseHonorLocalPresentation(context) -> "荣耀车联"
@@ -139,25 +129,9 @@ object CarPlusLauncher {
         }
     }
 
-    /**
-     * CarWith has no MAIN/LAUNCHER entry, but exports its first-level settings page as
-     * UCarScreenSettingsActivity. Open that host-owned page first, where the user can choose
-     * "CarLife 连接". Fall back to the Baidu CarLife component only when that page is hidden.
-     */
-    fun launchXiaomiCarWith(context: Context, log: (String) -> Unit): Boolean {
-        if (!canUseXiaomiCarWith(context)) return false
-        val appContext = context.applicationContext
-        if (openXiaomiCarWithHomePage(appContext, log)) return true
-        log("[CAR+] Xiaomi CarWith settings pages unavailable; falling back to Baidu CarLife component")
-        return launchXiaomiCarLife(appContext, log)
-    }
-
     fun launch(context: Context, log: (String) -> Unit): Boolean {
         if (canUseHonorLocalPresentation(context)) {
             return launchHonorLocalPresentation(context, log)
-        }
-        if (canUseXiaomiCarWith(context) && launchXiaomiCarWith(context, log)) {
-            return true
         }
         if (isCarLifeLoopbackReady()) {
             log("[CAR+] existing phone-side CarLife engine detected; keeping current screen")
@@ -275,77 +249,6 @@ object CarPlusLauncher {
             log("[CAR+] phone-side CarLife host has no launcher entry; using its cast service directly")
         } else {
             log("[CAR+] no supported phone-side CarLife host is visible/installed")
-        }
-        return false
-    }
-
-    private fun launchXiaomiCarLife(context: Context, log: (String) -> Unit): Boolean {
-        for (pkg in listOf(XIAOMI_CARLIFE_PACKAGE, BAIDU_CARLIFE_PACKAGE)) {
-            if (!isInstalled(context, pkg)) continue
-            val attempts = listOfNotNull(
-                context.packageManager.getLaunchIntentForPackage(pkg),
-                Intent().apply {
-                    component = ComponentName(pkg, BAIDU_CARLIFE_ACTIVITY)
-                },
-            )
-            for (intent in attempts) {
-                try {
-                    intent.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
-                    )
-                    context.startActivity(intent)
-                    log("[CAR+] preparing Xiaomi CarWith: launched Baidu CarLife ($pkg)")
-                    return true
-                } catch (error: Exception) {
-                    log(
-                        "[CAR+] Baidu CarLife launch rejected ($pkg): " +
-                            error.javaClass.simpleName,
-                    )
-                }
-            }
-        }
-        return false
-    }
-
-    private fun openXiaomiCarWithHomePage(context: Context, log: (String) -> Unit): Boolean {
-        val attempts = listOf(
-            Intent(XIAOMI_CARWITH_HOME_ACTION).apply {
-                component = ComponentName(
-                    XIAOMI_CARWITH_PACKAGE,
-                    XIAOMI_CARWITH_HOME_ACTIVITY,
-                )
-            },
-            Intent(XIAOMI_CARWITH_HOME_ACTION),
-            Intent().apply {
-                component = ComponentName(
-                    XIAOMI_CARWITH_PACKAGE,
-                    XIAOMI_CARWITH_HOME_ACTIVITY,
-                )
-            },
-        )
-        for ((index, intent) in attempts.withIndex()) {
-            try {
-                intent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
-                )
-                context.startActivity(intent)
-                log(
-                    "[CAR+] opened Xiaomi CarWith settings page " +
-                        "(${when (index) {
-                            0 -> "home explicit action"
-                            1 -> "home action"
-                            else -> "home activity"
-                        }})",
-                )
-                return true
-            } catch (error: Exception) {
-                log(
-                    "[CAR+] Xiaomi CarWith settings page rejected ($index): " +
-                        error.javaClass.simpleName,
-                )
-            }
         }
         return false
     }

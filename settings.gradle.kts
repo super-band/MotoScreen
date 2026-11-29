@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "QITOU"
+rootProject.name = "MotoScreen"
 include(":app")

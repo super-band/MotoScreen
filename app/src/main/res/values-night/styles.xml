@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.QITOU" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="Theme.MotoScreen" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/app_background_top</item>
@@ -9,11 +9,11 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:alertDialogTheme">@style/Theme.QITOU.Dialog</item>
+        <item name="android:alertDialogTheme">@style/Theme.MotoScreen.Dialog</item>
     </style>
 
-    <style name="Theme.QITOU.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/bg_qitou_dialog</item>
+    <style name="Theme.MotoScreen.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_moto_dialog</item>
         <item name="android:colorAccent">@color/dialog_action</item>
         <item name="android:colorControlActivated">@color/dialog_action</item>
         <item name="android:colorBackground">@color/dialog_surface</item>
@@ -21,8 +21,8 @@
         <item name="android:textColorPrimary">@color/dialog_title</item>
         <item name="android:textColorSecondary">@color/dialog_message</item>
         <item name="android:textColorHint">@color/dialog_hint</item>
-        <item name="android:textAppearanceMedium">@style/TextAppearance.QITOU.Dialog.Message</item>
-        <item name="android:windowTitleStyle">@style/TextAppearance.QITOU.Dialog.Title</item>
+        <item name="android:textAppearanceMedium">@style/TextAppearance.MotoScreen.Dialog.Message</item>
+        <item name="android:windowTitleStyle">@style/TextAppearance.MotoScreen.Dialog.Title</item>
         <item name="android:statusBarColor">@color/app_background_top</item>
         <item name="android:navigationBarColor">@color/app_background_bottom</item>
         <item name="android:windowLightStatusBar">false</item>
@@ -31,6 +31,6 @@
         <item name="android:windowMinWidthMajor">80%</item>
         <item name="android:windowMinWidthMinor">90%</item>
         <item name="android:windowCloseOnTouchOutside">true</item>
-        <item name="android:buttonBarButtonStyle">@style/Widget.QITOU.Dialog.Button</item>
+        <item name="android:buttonBarButtonStyle">@style/Widget.MotoScreen.Dialog.Button</item>
     </style>
 </resources>

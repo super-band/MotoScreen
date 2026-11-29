@@ -1,2 +1,2 @@
 # Keep the small protocol surface that is reflectively referenced by Android components.
--keep class app.qitou.bridge.** { *; }
+-keep class com.jiche.carwith.screen.** { *; }

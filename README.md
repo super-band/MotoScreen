@@ -1,4 +1,4 @@
-# 骑投 · 小米适配版（QITOU-Mi）
+# 机车投屏 · 小米适配版（Moto Screen）
 
 把手机画面和声音投送到 **春风 CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 桥接工具。
 
@@ -21,7 +21,7 @@
 
 ## 与上游版本的区别
 
-上游 QITOU 仅支持 OPPO Car+ 作为发送端，其中协议层（CarLife 车机端 + CFMOTO PXC）
+上游 MOTO 仅支持 OPPO Car+ 作为发送端，其中协议层（CarLife 车机端 + CFMOTO PXC）
 本身与手机品牌无关。本分支只改动发送端适配层：
 
 | 模块 | 本分支改动 |
@@ -51,9 +51,9 @@
 ## 安装与使用
 
 1. 安装本应用，授予上述权限
-2. **HyperOS 必做**：设置 → 应用 → 骑投 → 省电策略改为"无限制"，并允许自启动，
+2. **HyperOS 必做**：设置 → 应用 → 机车投屏 → 省电策略改为"无限制"，并允许自启动，
    否则息屏后投送会中断
-3. 打开骑投，扫码或手动配对 CF450 系列仪表热点
+3. 打开机车投屏，扫码或手动配对 CF450 系列仪表热点
 4. 应用会拉起百度 CarLife+，在其界面选择"无线连接"进入车机模式
 5. 仪表出现画面后即可使用；音乐 / 导航音量可在应用内分别调节
 
@@ -61,7 +61,7 @@
 
 ```bash
 git clone https://github.com/super-band/QITOU-MI.git
-cd QITOU-MI
+cd MotoScreen
 # Android Studio 打开，Sync 后 Build → Build APK
 # 或命令行：
 ./gradlew assembleRelease
@@ -77,8 +77,8 @@ cd QITOU-MI
 - 推送 `v*` 标签（如 `v0.10.2`）：创建正式版 Release 并附 APK。
 
 release 签名（可选）：在仓库 Settings → Secrets and variables → Actions 配置
-`QITOU_RELEASE_KEYSTORE_BASE64`（keystore 的 base64）、`QITOU_RELEASE_STORE_PASSWORD`、
-`QITOU_RELEASE_KEY_ALIAS`、`QITOU_RELEASE_KEY_PASSWORD` 后，release APK 将自动签名；
+`MOTO_RELEASE_KEYSTORE_BASE64`（keystore 的 base64）、`MOTO_RELEASE_STORE_PASSWORD`、
+`MOTO_RELEASE_KEY_ALIAS`、`MOTO_RELEASE_KEY_PASSWORD` 后，release APK 将自动签名；
 未配置则请下载 debug APK 安装（release 为未签名包，无法直接安装）。
 
 ## 已知限制

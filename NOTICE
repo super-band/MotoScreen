@@ -1,5 +1,5 @@
-骑投 QITOU
-==========
+机车投屏 Moto Screen
+====================
 
 Copyright (C) 2026 QITOU contributors.
 
@@ -7,13 +7,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 This project is distributed under the GNU Affero General Public License v3.0
 only. See LICENSE for the complete license text.
 
-QITOU-Mi（骑投 · 小米适配版）修改说明
-=====================================
+Moto Screen（机车投屏）修改说明
+==============================
 
 本仓库基于 QITOU（https://github.com/yuppiesnotzhuhao/QITOU，AGPL-3.0）
 二次开发，修改内容如下：
 
-- 新增 app/src/main/java/app/qitou/bridge/sender/：发送端抽象（Sender）、
+- 新增 app/src/main/java/com/jiche/carwith/screen/sender/：发送端抽象（Sender）、
   发送端路由器（SenderRouter）以及 CarLifeSender / CarPlusSender 实现，
   将发送端从 OPPO Car+ 扩展为 百度 CarLife+（com.baidu.carlife），使小米及
   其他非 OPPO 机型可用。
@@ -58,7 +58,7 @@ Copyright is held by the respective authors of each contribution:
     documentation): Copyright (C) 2026 Alexandru <https://alexandru.rocks> and
     the OpenCfMoto contributors.
 
-  * Android Auto Projection receiver (the `app.qitou.bridge.aa` package):
+  * Android Auto Projection receiver (the `com.jiche.carwith.screen.aa` package):
     portions Copyright (C) their original authors, ported from headunit-revived
     (see below). These files retain their original AGPLv3 attribution headers.
 
@@ -70,7 +70,7 @@ Incorporated code (bundled in this repository)
 --------------------------------------------------------------------------------
 
 headunit-revived — AGPL-3.0
-  The `app.qitou.bridge.aa` package (AAP transport, SSL handshake, message
+  The `com.jiche.carwith.screen.aa` package (AAP transport, SSL handshake, message
   handling, video decoder, protobuf message definitions, and related helpers) is
   ported and adapted from the headunit-revived project.
   Original work Copyright (C) the headunit lineage authors — including the
@@ -136,8 +136,8 @@ https://github.com/iamr0s/carvex-android
 
 CarWithin acknowledgement
 
-骑投 QITOU thanks CarWithin and its author xmz28. CarWithin's iOS +
+机车投屏 Moto Screen thanks CarWithin and its author xmz28. CarWithin's iOS +
 CarPlay/CarLife integration work provided useful product-design and
-protocol-research inspiration for 骑投 QITOU:
+protocol-research inspiration for this project:
 https://github.com/xmz28/CarWithin
 

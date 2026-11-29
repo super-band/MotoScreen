@@ -5,8 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val qitouSigningProperties = Properties().apply {
-    val localFile = file("${System.getProperty("user.home")}/.android/qitou-release.properties")
+val motoSigningProperties = Properties().apply {
+    val localFile = file("${System.getProperty("user.home")}/.android/moto-screen-release.properties")
     if (localFile.isFile) {
         localFile.inputStream().use(::load)
     }
@@ -14,12 +14,12 @@ val qitouSigningProperties = Properties().apply {
 
 fun signingValue(property: String, environment: String): String? =
     System.getenv(environment)?.takeIf(String::isNotBlank)
-        ?: qitouSigningProperties.getProperty(property)?.takeIf(String::isNotBlank)
+        ?: motoSigningProperties.getProperty(property)?.takeIf(String::isNotBlank)
 
-val releaseStoreFile = signingValue("storeFile", "QITOU_RELEASE_STORE_FILE")
-val releaseStorePassword = signingValue("storePassword", "QITOU_RELEASE_STORE_PASSWORD")
-val releaseKeyAlias = signingValue("keyAlias", "QITOU_RELEASE_KEY_ALIAS")
-val releaseKeyPassword = signingValue("keyPassword", "QITOU_RELEASE_KEY_PASSWORD")
+val releaseStoreFile = signingValue("storeFile", "MOTO_RELEASE_STORE_FILE")
+val releaseStorePassword = signingValue("storePassword", "MOTO_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "MOTO_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "MOTO_RELEASE_KEY_PASSWORD")
 val releaseSigningReady = listOf(
     releaseStoreFile,
     releaseStorePassword,
@@ -28,15 +28,15 @@ val releaseSigningReady = listOf(
 ).all { !it.isNullOrBlank() }
 
 android {
-    namespace = "app.qitou.bridge"
+    namespace = "com.jiche.carwith.screen"
     compileSdk = 36
 
     defaultConfig {
         applicationId = "com.jiche.carwith.screen"
         minSdk = 29
         targetSdk = 36
-        versionCode = 116
-        versionName = "1.0-beta17"
+        versionCode = 117
+        versionName = "1.0-beta18"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

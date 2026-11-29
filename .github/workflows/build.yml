@@ -32,28 +32,28 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
 
-      # 可选签名：配置 QITOU_RELEASE_KEYSTORE_BASE64 等仓库 secrets 后，
+      # 可选签名：配置 MOTO_RELEASE_KEYSTORE_BASE64 等仓库 secrets 后，
       # release APK 将用该 keystore 签名；未配置则输出未签名 release 与 debug APK。
       # 注意：GitHub Actions 的 if 条件不支持 secrets 上下文，故在脚本内判空。
       - name: Configure release signing (optional)
         env:
-          KEYSTORE_BASE64: ${{ secrets.QITOU_RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.QITOU_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.QITOU_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.QITOU_RELEASE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.MOTO_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MOTO_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MOTO_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MOTO_RELEASE_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "No release keystore secret configured; release APK will be unsigned."
             exit 0
           fi
           mkdir -p "$HOME/.android"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$HOME/.android/qitou-release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$HOME/.android/moto-screen-release.jks"
           {
-            echo "storeFile=$HOME/.android/qitou-release.jks"
+            echo "storeFile=$HOME/.android/moto-screen-release.jks"
             echo "storePassword=$STORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
-          } > "$HOME/.android/qitou-release.properties"
+          } > "$HOME/.android/moto-screen-release.properties"
 
       - name: Build
         run: |
@@ -90,11 +90,11 @@ jobs:
           mkdir -p release-assets
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          cp app/build/outputs/apk/debug/*.apk "release-assets/QITOU-MI-$VERSION-debug.apk"
+          cp app/build/outputs/apk/debug/*.apk "release-assets/MotoScreen-$VERSION-debug.apk"
           for f in app/build/outputs/apk/release/*.apk; do
             case "$(basename "$f")" in
-              *unsigned*) cp "$f" "release-assets/QITOU-MI-$VERSION-release-unsigned.apk" ;;
-              *) cp "$f" "release-assets/QITOU-MI-$VERSION-release.apk" ;;
+              *unsigned*) cp "$f" "release-assets/MotoScreen-$VERSION-release-unsigned.apk" ;;
+              *) cp "$f" "release-assets/MotoScreen-$VERSION-release.apk" ;;
             esac
           done
           ls -la release-assets
@@ -119,13 +119,13 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: qitou-mi-debug-apk
+          name: moto-mi-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: qitou-mi-release-apk
+          name: moto-mi-release-apk
           path: app/build/outputs/apk/release/*.apk
 
       - name: Create GitHub Release (version tag)

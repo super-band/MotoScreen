@@ -52,6 +52,7 @@ object MiniState {
     @Volatile var outputWidth: Int = 800
     @Volatile var outputHeight: Int = 386
     @Volatile var outputFit: String = "完整显示"
+    @Volatile var videoMode: String = "未启动"
     @Volatile var decoderCodec: String = "未启动"
     @Volatile var encoderCodec: String = "未启动"
     @Volatile var lastLog: String = ""
@@ -136,9 +137,15 @@ object MiniState {
         listener?.invoke()
     }
 
+    fun setVideoMode(mode: String) {
+        videoMode = mode
+        listener?.invoke()
+    }
+
     fun resetVideoCodecs() {
         decoderCodec = "未启动"
         encoderCodec = "未启动"
+        videoMode = "未启动"
         listener?.invoke()
     }
 
@@ -234,6 +241,7 @@ object MiniState {
             appendLine("source=$sourceWidth x $sourceHeight")
             appendLine("output=$outputWidth x $outputHeight")
             appendLine("fit=$outputFit")
+            appendLine("videoMode=$videoMode")
             appendLine("decoderCodec=$decoderCodec")
             appendLine("encoderCodec=$encoderCodec")
             appendLine(

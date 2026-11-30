@@ -88,6 +88,8 @@ class MiniActivity : ComponentActivity() {
     private lateinit var rowBluetooth: TextView
     private lateinit var rowDecoder: TextView
     private lateinit var rowEncoder: TextView
+    private lateinit var rowMode: TextView
+    private lateinit var rowCanvas: TextView
     private lateinit var pageHost: FrameLayout
     private lateinit var settingsButton: LinearLayout
     private lateinit var tabBar: LiquidGlassTabBar
@@ -454,6 +456,10 @@ class MiniActivity : ComponentActivity() {
         addStatusPair(hero, "解码", "未启动", "编码", "未启动").let {
             rowDecoder = it.first
             rowEncoder = it.second
+        }
+        addStatusPair(hero, "模式", "未启动", "输出画布", "800×386").let {
+            rowMode = it.first
+            rowCanvas = it.second
         }
         addStatusPair(hero, "音频", "未连接", "蓝牙 A2DP", "未连接").let {
             rowAudio = it.first
@@ -2659,6 +2665,8 @@ class MiniActivity : ComponentActivity() {
         rowBluetooth.text = MiniState.bluetoothText
         rowDecoder.text = MiniState.decoderCodec
         rowEncoder.text = MiniState.encoderCodec
+        rowMode.text = MiniState.videoMode
+        rowCanvas.text = "${MiniState.outputWidth}×${MiniState.outputHeight}"
         rowWifi.setTextColor(stageColor(MiniState.wifiStage))
         rowCar.setTextColor(stageColor(MiniState.carStage))
         rowPxc.setTextColor(stageColor(MiniState.pxcStage))
@@ -2666,6 +2674,16 @@ class MiniActivity : ComponentActivity() {
         rowBluetooth.setTextColor(stageColor(MiniState.bluetoothStage))
         rowDecoder.setTextColor(codecColor(MiniState.decoderCodec))
         rowEncoder.setTextColor(codecColor(MiniState.encoderCodec))
+        rowMode.setTextColor(
+            when {
+                MiniState.videoMode == "直通" -> color(R.color.success)
+                MiniState.videoMode == "转码" -> color(R.color.accent_primary)
+                else -> color(R.color.text_muted)
+            },
+        )
+        rowCanvas.setTextColor(
+            if (MiniState.serviceActive) color(R.color.text_body) else color(R.color.text_muted),
+        )
         action.text = if (MiniState.serviceActive) {
             when {
                 MiniState.localCarLife -> "停止本地连接"

@@ -223,6 +223,7 @@ class CarPlusBridgeService : Service() {
                         canvasH,
                         ScreenFit.STRETCH,
                         CanvasInsets(bottom = bottomInset),
+                        forceTranscode = sourceOnly && !localCarLife,
                     )
                     if (motoLink?.isRunning != true) {
                         runCatching { motoLink?.stop() }

@@ -32,6 +32,7 @@ class MiniVideoPipeline(
     @Volatile private var lastFit = ScreenFit.STRETCH
     @Volatile private var lastInsets = CanvasInsets()
     @Volatile private var lastFps = 30
+    @Volatile private var lastForceTranscode = false
     @Volatile private var directActive = false
     @Volatile private var directAwaitKeyframe = true
     @Volatile private var directParamSets: ByteArray? = null
@@ -60,11 +61,19 @@ class MiniVideoPipeline(
         MiniState.setSourceSize(width, height)
         log("[MINI] source size updated to ${width}x$height rot=0 crop=full fit=STRETCH")
         if (directActive && targetWidth > 0 &&
-            !directEligible(width, height, targetWidth, targetHeight, lastFit, lastInsets)
+            (lastForceTranscode ||
+                !directEligible(width, height, targetWidth, targetHeight, lastFit, lastInsets))
         ) {
             log("[MINI] direct no longer eligible; switching to transcode")
             directActive = false
-            configureBikeCanvas(targetWidth, targetHeight, lastFit, lastInsets, lastFps)
+            configureBikeCanvas(
+                targetWidth,
+                targetHeight,
+                lastFit,
+                lastInsets,
+                lastFps,
+                lastForceTranscode,
+            )
         }
     }
 
@@ -83,19 +92,24 @@ class MiniVideoPipeline(
         fit: ScreenFit = ScreenFit.STRETCH,
         insets: CanvasInsets = CanvasInsets(),
         fps: Int = 30,
+        forceTranscode: Boolean = false,
     ) {
         targetWidth = width
         targetHeight = height
         lastFit = fit
         lastInsets = insets
         lastFps = fps
+        lastForceTranscode = forceTranscode
         if (codec != null) return
         if (directActive &&
+            !forceTranscode &&
             directEligible(sourceWidth, sourceHeight, width, height, fit, insets)
         ) {
             return
         }
-        if (directEligible(sourceWidth, sourceHeight, width, height, fit, insets)) {
+        if (!forceTranscode &&
+            directEligible(sourceWidth, sourceHeight, width, height, fit, insets)
+        ) {
             directActive = true
             directAwaitKeyframe = true
             directFrames.clear()

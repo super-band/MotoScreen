@@ -137,7 +137,7 @@ object MiniState {
         listener?.invoke()
     }
 
-    fun setVideoMode(mode: String) {
+    fun updateVideoMode(mode: String) {
         videoMode = mode
         listener?.invoke()
     }

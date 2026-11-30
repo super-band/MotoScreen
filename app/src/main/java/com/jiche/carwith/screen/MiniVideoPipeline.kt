@@ -102,7 +102,7 @@ class MiniVideoPipeline(
             inputSurface = null
             log("[MINI] DIRECT ${sourceWidth}x$sourceHeight -> ${width}x$height (no re-encode)")
             MiniState.updateEncoderCodec("直通 · 原码转发")
-            MiniState.setVideoMode("直通")
+            MiniState.updateVideoMode("直通")
             MiniState.setOutputSize(width, height, "直通")
             return
         }
@@ -187,7 +187,7 @@ class MiniVideoPipeline(
             "${activeCodec.name} · " +
                 CodecCandidatePolicy.displayKind(selected?.hardware == true),
         )
-        MiniState.setVideoMode("转码")
+        MiniState.updateVideoMode("转码")
         MiniState.setOutputSize(
             encodeWidth,
             encodeHeight,
@@ -457,7 +457,7 @@ class MiniVideoPipeline(
         }
         codec = null
         inputSurface = null
-        MiniState.setVideoMode("未启动")
+        MiniState.updateVideoMode("未启动")
     }
 
     /**

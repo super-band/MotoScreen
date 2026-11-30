@@ -56,6 +56,7 @@ jobs:
           } > "$HOME/.android/moto-screen-release.properties"
 
       - name: Build
+        id: build
         run: |
           set -o pipefail
           ./gradlew :app:lintRelease :app:testReleaseUnitTest :app:assembleDebug :app:assembleRelease --stacktrace 2>&1 | tee build.log
@@ -134,3 +135,51 @@ jobs:
         with:
           files: release-assets/*.apk
           generate_release_notes: true
+
+      # Build result notification. Runs even if Build failed, so no manual polling.
+      - name: Notify WeCom
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          BUILD_RESULT: ${{ steps.build.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ -z "$WECOM_WEBHOOK" ]; then
+            echo "WECOM_WEBHOOK not configured; skip notification."
+            exit 0
+          fi
+
+          RESULT="$BUILD_RESULT"
+          if [ -z "$RESULT" ] || [ "$RESULT" = "skipped" ]; then
+            RESULT="$JOB_STATUS"
+          fi
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts 2>/dev/null || true)
+          VERSION=${VERSION:-unknown}
+          SHA="${GITHUB_SHA::7}"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest"
+
+          if [ "$RESULT" = "success" ]; then
+            TITLE="✅ 机车投屏构建成功"
+            CONTENT=$(printf '%s\n' \
+              "**${TITLE}**" \
+              "> 版本：${VERSION}" \
+              "> 提交：${SHA}" \
+              "> 分支：main" \
+              "> [查看构建](${RUN_URL})" \
+              "> [下载更新](${RELEASE_URL})")
+          else
+            TITLE="❌ 机车投屏构建失败"
+            CONTENT=$(printf '%s\n' \
+              "**${TITLE}**" \
+              "> 版本：${VERSION}" \
+              "> 提交：${SHA}" \
+              "> 状态：${RESULT}" \
+              "> [查看日志](${RUN_URL})")
+          fi
+
+          jq -n --arg content "$CONTENT" \
+            '{msgtype:"markdown",markdown:{content:$content}}' > /tmp/wecom.json
+          curl -sS -m 15 -X POST "$WECOM_WEBHOOK" \
+            -H 'Content-Type: application/json' \
+            --data-binary @/tmp/wecom.json || true

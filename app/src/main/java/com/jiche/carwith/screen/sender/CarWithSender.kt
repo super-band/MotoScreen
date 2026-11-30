@@ -47,26 +47,8 @@ object CarWithSender : Sender {
             context.packageManager.getPackageInfo(PKG, 0).versionName
         }.getOrNull() ?: "?"
         log("[SENDER] installed CarWith package: $PKG version=$version")
-        for (activity in exportedEntries) {
-            try {
-                context.startActivity(
-                    Intent().apply {
-                        component = ComponentName(PKG, activity)
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
-                        )
-                    },
-                )
-                log("[SENDER] launched CarWith connection page: $activity")
-                return true
-            } catch (error: Exception) {
-                log(
-                    "[SENDER] CarWith connection page rejected: $activity " +
-                        error.javaClass.simpleName,
-                )
-            }
-        }
+        // 先走原来能启动 CarLife 引擎的入口（CarlifeAdbActivity / 通用活动打分）。
+        // 不要先开 UCarConnectInfoActivity：它只显示设置页，不会拉起 7240 端口。
         for (activity in wirelessEntries) {
             try {
                 context.startActivity(
@@ -87,12 +69,32 @@ object CarWithSender : Sender {
                 )
             }
         }
-        val ok = launchSenderApp(context, PKG, "小米 CarWith", log)
-        if (ok) {
+        if (launchSenderApp(context, PKG, "小米 CarWith", log)) {
             log("[SENDER] 小米 CarWith 已拉起，请在其界面进入「CarLife → 无线连接」")
-        } else {
-            log("[SENDER] 小米 CarWith（$PKG）无法拉起")
+            return true
         }
-        return ok
+        // 最后兜底：打开导出的连接/屏幕页，让用户自己点无线连接。
+        for (activity in exportedEntries) {
+            try {
+                context.startActivity(
+                    Intent().apply {
+                        component = ComponentName(PKG, activity)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                        )
+                    },
+                )
+                log("[SENDER] launched CarWith connection page: $activity")
+                return true
+            } catch (error: Exception) {
+                log(
+                    "[SENDER] CarWith connection page rejected: $activity " +
+                        error.javaClass.simpleName,
+                )
+            }
+        }
+        log("[SENDER] 小米 CarWith（$PKG）无法拉起")
+        return false
     }
 }

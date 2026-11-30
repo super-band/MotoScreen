@@ -208,6 +208,9 @@ class CarPlusBridgeService : Service() {
                 MiniState.log("[MINI] CarLife stream ${w}x$h")
                 pipeline?.updateSourceSize(w, h)
             },
+            onVideoPacket = { frame ->
+                pipeline?.feedStream(frame, frame.size)
+            },
             onReady = {
                 if (!videoLive) {
                     videoLive = true

@@ -39,6 +39,7 @@ class CarPlusVideoReceiver(
     private val requestedHeight: Int = 720,
     private val requestedFps: Int = 30,
     private val onVideoSize: (width: Int, height: Int) -> Unit = { _, _ -> },
+    private val onVideoPacket: (ByteArray) -> Unit = {},
     private val onReady: () -> Unit = {},
     private val onSessionEnded: () -> Unit = {},
     private val onAudioPacket: (isTts: Boolean, pcm: ByteArray, sampleRate: Int, channels: Int) -> Unit =
@@ -537,6 +538,7 @@ class CarPlusVideoReceiver(
                 if (length > 0) data.readFully(payload)
                 if (length > 0) {
                     lastFrameAt = SystemClock.elapsedRealtime()
+                    onVideoPacket(payload)
                     decoder.decode(payload, 0, payload.size)
                 }
             }

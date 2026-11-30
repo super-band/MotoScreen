@@ -8,6 +8,7 @@ import android.view.Surface
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 /** Car+ H.264 decode -> adaptive bike canvas encode pipeline. */
 class MiniVideoPipeline(
@@ -19,12 +20,21 @@ class MiniVideoPipeline(
     @Volatile private var sourceHeight = sourceHeight
     private val compositor = AaCompositor(log)
     private val frames = LinkedBlockingDeque<ByteArray>(8)
+    private val directFrames = LinkedBlockingDeque<ByteArray>(8)
     @Volatile private var codec: MediaCodec? = null
     @Volatile private var inputSurface: Surface? = null
     @Volatile private var running = false
     @Volatile private var awaitKeyframe = false
     @Volatile private var codecConfig: ByteArray? = null
     private var drain: Thread? = null
+    @Volatile private var targetWidth = 0
+    @Volatile private var targetHeight = 0
+    @Volatile private var lastFit = ScreenFit.STRETCH
+    @Volatile private var lastInsets = CanvasInsets()
+    @Volatile private var lastFps = 30
+    @Volatile private var directActive = false
+    @Volatile private var directAwaitKeyframe = true
+    @Volatile private var directParamSets: ByteArray? = null
 
     val decoderInputSurface: Surface? get() = compositor.inputSurface
     val streamWidth: Int get() = sourceWidth
@@ -49,6 +59,13 @@ class MiniVideoPipeline(
         compositor.setSourceRotation(0)
         MiniState.setSourceSize(width, height)
         log("[MINI] source size updated to ${width}x$height rot=0 crop=full fit=STRETCH")
+        if (directActive && targetWidth > 0 &&
+            !directEligible(width, height, targetWidth, targetHeight, lastFit, lastInsets)
+        ) {
+            log("[MINI] direct no longer eligible; switching to transcode")
+            directActive = false
+            configureBikeCanvas(targetWidth, targetHeight, lastFit, lastInsets, lastFps)
+        }
     }
 
     fun setSourceCropRegion(x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -67,7 +84,29 @@ class MiniVideoPipeline(
         insets: CanvasInsets = CanvasInsets(),
         fps: Int = 30,
     ) {
+        targetWidth = width
+        targetHeight = height
+        lastFit = fit
+        lastInsets = insets
+        lastFps = fps
         if (codec != null) return
+        if (directActive &&
+            directEligible(sourceWidth, sourceHeight, width, height, fit, insets)
+        ) {
+            return
+        }
+        if (directEligible(sourceWidth, sourceHeight, width, height, fit, insets)) {
+            directActive = true
+            directAwaitKeyframe = true
+            directFrames.clear()
+            inputSurface = null
+            log("[MINI] DIRECT ${sourceWidth}x$sourceHeight -> ${width}x$height (no re-encode)")
+            MiniState.updateEncoderCodec("直通 · 原码转发")
+            MiniState.setOutputSize(width, height, "直通")
+            return
+        }
+        directActive = false
+        directFrames.clear()
         // H.264 4:2:0 requires even dimensions; the bike reports its native canvas at runtime.
         val encodeWidth = width.coerceAtLeast(2) and -2
         val encodeHeight = height.coerceAtLeast(2).let { if (it and 1 == 0) it else it + 1 }
@@ -182,20 +221,59 @@ class MiniVideoPipeline(
 
     fun clearBikePreview() = compositor.clearBikePreview()
 
+    /**
+     * Feed CarLife's raw H.264 for the optional direct path. This is called for
+     * every received frame, even while transcoding, so SPS/PPS are already cached
+     * if the bike later negotiates a direct connection.
+     */
+    fun feedStream(data: ByteArray, length: Int) {
+        if (length <= 0) return
+        val normalized = H264Nal.normalize(data, length)
+        H264Nal.paramSets(normalized, normalized.size)?.let { directParamSets = it }
+        if (!directActive) return
+
+        val key = H264Nal.hasIdr(normalized, normalized.size)
+        if (directAwaitKeyframe && !key) return
+        if (key) directAwaitKeyframe = false
+
+        var accessUnit = normalized
+        val sets = directParamSets
+        if (key && sets != null && !H264Nal.hasSps(accessUnit, accessUnit.size)) {
+            accessUnit = ByteArray(sets.size + accessUnit.size).also {
+                sets.copyInto(it)
+                accessUnit.copyInto(it, sets.size)
+            }
+        }
+        if (!directFrames.offerLast(accessUnit)) {
+            directFrames.pollFirst()
+            directFrames.offerLast(accessUnit)
+        }
+    }
+
     fun onBikeDataStart() {
         frames.clear()
+        directFrames.clear()
         awaitKeyframe = true
+        directAwaitKeyframe = true
         requestKeyframe("bike attached")
     }
 
     fun pollFrame(timeoutMs: Long): ByteArray? =
         try {
-            frames.pollFirst(timeoutMs, TimeUnit.MILLISECONDS)
+            if (directActive) {
+                directFrames.pollFirst(timeoutMs, TimeUnit.MILLISECONDS)
+            } else {
+                frames.pollFirst(timeoutMs, TimeUnit.MILLISECONDS)
+            }
         } catch (_: InterruptedException) {
             null
         }
 
     fun requestKeyframe(reason: String) {
+        if (directActive) {
+            log("[MINI] direct waiting for sender IDR ($reason)")
+            return
+        }
         try {
             codec?.setParameters(android.os.Bundle().apply {
                 putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
@@ -204,6 +282,18 @@ class MiniVideoPipeline(
         } catch (_: Exception) {
         }
     }
+
+    private fun directEligible(
+        sourceW: Int,
+        sourceH: Int,
+        targetW: Int,
+        targetH: Int,
+        fit: ScreenFit,
+        insets: CanvasInsets,
+    ): Boolean =
+        sourceW > 0 && sourceH > 0 && targetW > 0 && targetH > 0 &&
+            abs(sourceW - targetW) <= 8 && abs(sourceH - targetH) <= 8 &&
+            fit == ScreenFit.STRETCH && insets.isEmpty
 
     private data class EncoderChoice(
         val name: String?,
@@ -350,6 +440,7 @@ class MiniVideoPipeline(
     fun stop() {
         running = false
         frames.clear()
+        directFrames.clear()
         try {
             compositor.release()
         } catch (_: Exception) {

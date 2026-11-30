@@ -157,8 +157,30 @@ app/src/main/java/com/jiche/carwith/screen/
   sender/                      各手机车联发送端适配
 ```
 
+## 上游项目与许可
+
+本项目基于以下上游项目的研究与代码，完整版权与许可文本见 [NOTICE](NOTICE)。
+
+| 项目 | 用途 | 许可 |
+|---|---|---|
+| [QITOU](https://github.com/yuppiesnotzhuhao/QITOU) | 基础项目与车机投送框架 | AGPL-3.0 |
+| OpenCfMoto | Android Auto 接收、车机 Wi-Fi、重连与手柄按键 | AGPL-3.0-or-later |
+| [headunit-revived](https://github.com/andreknieriem/headunit-revived) | Android Auto 接收器部分实现 | AGPL-3.0 |
+| [CarPToCarL](https://github.com/boysye/CarPToCarL) | CarLife 3.0 车机端协议与接收器 | MIT |
+| [CarVeX](https://github.com/iamr0s/carvex-android) | OPPO Car+ CarLife AIDL / Surface 宿主 | GPL-3.0-or-later |
+| [MoreLife](https://github.com/Lw-erpang/MoreLife) | 更新检查、APK 下载流程与 H.264 NAL 工具 | MIT |
+| [CarWithin](https://github.com/xmz28/CarWithin) | 产品设计与协议研究启发 | 仅致谢，具体以仓库声明为准 |
+
+### 第三方依赖
+
+- AndroidX / Material Components：Apache-2.0
+- Google ML Kit Barcode Scanning：Google APIs Terms of Service
+- 其他依赖与完整声明见 [NOTICE](NOTICE)
+
+### 版权与分发
+
+本项目以 **AGPL-3.0-only** 开源。分发本软件或其衍生版本时，必须保留版权与许可声明，并按 AGPL 要求提供 Corresponding Source。
+
 ## License
 
 [AGPL-3.0](LICENSE)
-
-本项目基于 QITOU（Copyright 2026 yuppiesnotzhuhao）二次开发。分发本软件或其衍生版本时，必须保留版权与许可声明，并按 AGPL 要求提供 Corresponding Source。

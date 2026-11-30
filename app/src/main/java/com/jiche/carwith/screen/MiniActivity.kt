@@ -836,12 +836,6 @@ class MiniActivity : ComponentActivity() {
                 "项目源码、更新记录和功能建议均在 GitHub 维护。\n" +
                 "欢迎提交 Issue 或 Pull Request。",
         ), linearParams(bottom = 8))
-        root.addView(infoCard(
-            "上游与致谢",
-            "本项目基于 QITOU（https://github.com/yuppiesnotzhuhao/QITOU）二次开发。\n" +
-                "同时感谢 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目；\n" +
-                "更新检查流程参考 MoreLife（MIT）。",
-        ), linearParams(bottom = 8))
         val appInfo = packageManager.getApplicationInfo(packageName, 0)
         val buildKind = if (
             (appInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -862,9 +856,6 @@ class MiniActivity : ComponentActivity() {
         root.addView(secondaryButton("提交问题或功能建议") {
             openExternalUrl("https://github.com/super-band/MotoScreen/issues")
         }, linearParams(height = 48, bottom = 4))
-        root.addView(secondaryButton("打开 QITOU 上游项目") {
-            openExternalUrl("https://github.com/yuppiesnotzhuhao/QITOU")
-        }, linearParams(height = 48, bottom = 12))
         root.addView(infoCard(
             "手机车联兼容性",
             "兼容支持本地 CarLife 输出的手机车联应用，例如 OPPO/一加/realme Car+、" +
@@ -878,31 +869,33 @@ class MiniActivity : ComponentActivity() {
                 "你可以按照该许可证使用、研究、修改和再分发本应用。分发修改版时，" +
                 "必须保留版权与许可声明，并按 AGPL 要求提供 Corresponding Source。",
         ), linearParams(bottom = 8))
-        root.addView(secondaryButton("查看完整 AGPL-3.0 协议") {
-            showLicenseAsset("GNU AGPL-3.0-only", "licenses/AGPL-3.0.txt")
-        }, linearParams(height = 48, bottom = 4))
-        root.addView(secondaryButton("查看版权、CarWithin 致谢与第三方声明") {
-            showLicenseAsset("版权与第三方声明", "licenses/NOTICE.txt")
-        }, linearParams(height = 48, bottom = 12))
+
+        // 上游与致谢信息统一放在页面最底部。
+        root.addView(infoCard(
+            "上游与致谢",
+            "本项目基于 QITOU（https://github.com/yuppiesnotzhuhao/QITOU）二次开发。\n" +
+                "同时感谢 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目；\n" +
+                "更新检查流程参考 MoreLife（MIT）。",
+        ), linearParams(bottom = 8))
         root.addView(infoCard(
             "致谢 CarWithin",
             "感谢 CarWithin 项目及其作者 xmz28。\n\n" +
                 "CarWithin 的 iOS + CarPlay/CarLife 互联方案为${Brand.CHINESE_NAME}" +
                 "的产品设计和协议研究提供了启发。",
         ), linearParams(bottom = 8))
-        root.addView(secondaryButton("打开 CarWithin 项目") {
-            openExternalUrl("https://github.com/xmz28/CarWithin")
-        }, linearParams(height = 48, bottom = 4))
-        root.addView(secondaryButton("打开作者 xmz28 的主页") {
-            openExternalUrl("https://github.com/xmz28")
-        }, linearParams(height = 48, bottom = 12))
         root.addView(infoCard(
             "其他来源",
             "${Brand.FULL_NAME} 还包含或改编自 OpenCfMoto、CarPToCarL、CarVeX 等开源项目，" +
                 "其版权与许可证完整列在“版权与第三方声明”中。\n\n" +
                 "AndroidX：Apache-2.0\n" +
                 "Google ML Kit Barcode Scanning：Google APIs Terms of Service",
-        ))
+        ), linearParams(bottom = 12))
+        root.addView(secondaryButton("查看完整 AGPL-3.0 协议") {
+            showLicenseAsset("GNU AGPL-3.0-only", "licenses/AGPL-3.0.txt")
+        }, linearParams(height = 48, bottom = 4))
+        root.addView(secondaryButton("查看版权与第三方声明") {
+            showLicenseAsset("版权与第三方声明", "licenses/NOTICE.txt")
+        }, linearParams(height = 48))
         return scroll
     }
 

@@ -519,9 +519,7 @@ class CarPlusVideoReceiver(
             w,
             h,
             requestedFps,
-            // CarWith 在 adapter-screen 模式下会用原生 1280x768 覆盖请求尺寸；
-            // 关掉后才会按 98311 的 800x386 编码，直通才有机会成立。
-            needAdapterScreen = false,
+            needAdapterScreen = true,
             saveArea = null,
             drawUIOutsideSafeArea = false,
         )

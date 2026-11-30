@@ -572,7 +572,7 @@ class MiniActivity : ComponentActivity() {
         val connection = card()
         connection.addView(sectionLabel("连接"))
         directExperimentSwitch = Switch(this).apply {
-            text = "实验：强制直通（不缩放）"
+            text = "直通模式（原码不缩放）"
             setTextColor(color(R.color.text_heading))
             textSize = 14f
             minHeight = dp(48)
@@ -590,9 +590,8 @@ class MiniActivity : ComponentActivity() {
         }
         connection.addView(directExperimentSwitch)
         connection.addView(bodyText(
-            "关闭：固定转码，CarWith 高分辨率下采样到仪表画布。\n" +
-                "开启：把 CarWith 当前实际 H.264 原样发给仪表，不缩放；" +
-                "尺寸随实际码流变化，仪表可能黑屏或变形。",
+            "开启：按 CarWith 当前实际 H.264 原样发送，不缩放；关闭：固定转码到仪表画布。\n" +
+                "直通后 5 秒无拉帧会自动回退转码；肉眼看有问题可关闭开关并重新连接。",
         ))
         autoConnectSwitch = Switch(this).apply {
             text = "打开应用后自动连接已保存车辆"

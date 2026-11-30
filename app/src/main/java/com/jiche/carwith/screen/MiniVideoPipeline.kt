@@ -41,6 +41,7 @@ class MiniVideoPipeline(
     val decoderInputSurface: Surface? get() = compositor.inputSurface
     val streamWidth: Int get() = sourceWidth
     val streamHeight: Int get() = sourceHeight
+    val isDirectActive: Boolean get() = directActive
 
     fun start() {
         if (running) return
@@ -291,6 +292,29 @@ class MiniVideoPipeline(
         awaitKeyframe = true
         directAwaitKeyframe = true
         requestKeyframe("bike attached")
+    }
+
+    /** Direct produced no bike pull; switch to the normal encoder path immediately. */
+    @Synchronized
+    fun fallbackToTranscode(reason: String): Boolean {
+        if (!directActive) return false
+        log("[MINI] DIRECT fallback: $reason")
+        directActive = false
+        lastForceDirect = false
+        lastForceTranscode = true
+        directFrames.clear()
+        if (targetWidth <= 0 || targetHeight <= 0) return false
+        configureBikeCanvas(
+            targetWidth,
+            targetHeight,
+            lastFit,
+            lastInsets,
+            lastFps,
+            forceTranscode = true,
+            forceDirect = false,
+        )
+        if (codec != null) requestKeyframe("direct fallback")
+        return codec != null
     }
 
     fun pollFrame(timeoutMs: Long): ByteArray? =

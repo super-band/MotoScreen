@@ -10,7 +10,7 @@ object VideoModeStore {
     fun isForceDirect(context: Context): Boolean =
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_FORCE_DIRECT, false)
+            .getBoolean(KEY_FORCE_DIRECT, true)
 
     fun setForceDirect(context: Context, enabled: Boolean) {
         context.applicationContext

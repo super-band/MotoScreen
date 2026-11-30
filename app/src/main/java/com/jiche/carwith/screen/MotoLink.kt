@@ -56,6 +56,9 @@ class MotoLink(
     @Volatile private var lastActivityAt = 0L
     @Volatile private var lastPullAt = 0L
     @Volatile private var lastProbeAt = 0L
+    @Volatile private var directWatchAt = 0L
+    @Volatile private var directPullSeen = true
+    @Volatile private var directFallbackDone = false
 
     val isRunning: Boolean get() = running.get()
 
@@ -460,12 +463,20 @@ class MotoLink(
             96 -> req(out, 97, """{"state":0}""".toByteArray())
             112 -> {
                 pipeline.onBikeDataStart()
+                if (pipeline.isDirectActive) {
+                    directWatchAt = SystemClock.elapsedRealtime()
+                    directPullSeen = false
+                    directFallbackDone = false
+                } else {
+                    directWatchAt = 0L
+                }
                 req(out, 113, null)
                 MiniState.update("车机已请求画面")
                 MiniState.setPxc("车机已请求画面", Stage.OK)
             }
             114 -> {
                 lastPullAt = SystemClock.elapsedRealtime()
+                directPullSeen = true
                 val frame = pipeline.pollFrame(1_500)
                 if (frame != null) {
                     val size = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
@@ -539,6 +550,18 @@ class MotoLink(
                 lastActivityAt > 0 && now - lastActivityAt > 20_000
             ) {
                 rearm("bike traffic stalled", 1_000L)
+                continue
+            }
+            if (pipeline.isDirectActive && directWatchAt > 0 && !directPullSeen &&
+                !directFallbackDone && now - directWatchAt >= 5_000L
+            ) {
+                directFallbackDone = true
+                directWatchAt = 0L
+                val ok = pipeline.fallbackToTranscode("no bike pull within 5s")
+                log("[PXC] direct watchdog: fallbackToTranscode=$ok")
+                if (ok) {
+                    MiniState.setPxc("直通 5 秒无拉帧，已回退转码", Stage.WAIT)
+                }
                 continue
             }
             if (live.get() == 0 && now - lastProbeAt > 10_000) {

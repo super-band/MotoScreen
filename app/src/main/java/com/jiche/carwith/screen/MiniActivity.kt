@@ -2,6 +2,7 @@ package com.jiche.carwith.screen
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -68,6 +69,13 @@ class MiniActivity : ComponentActivity() {
     private lateinit var localPreviewCard: LinearLayout
     private lateinit var bikePreview: TextureView
     private lateinit var bikePreviewHint: TextView
+    private var updateStatus: TextView? = null
+    private var updateAction: Button? = null
+    private var updatePending: UpdateRelease? = null
+    private var updateChecking = false
+    private var updateDownloading = false
+    private var updateDownloadId = -1L
+    private val updateHandler = Handler(Looper.getMainLooper())
     private var bikePreviewSurface: Surface? = null
     private var bikePreviewAttached = false
     private var reconnectPending = false
@@ -193,6 +201,7 @@ class MiniActivity : ComponentActivity() {
 
     override fun onDestroy() {
         MiniState.listener = null
+        updateHandler.removeCallbacksAndMessages(null)
         detachBikePreview()
         super.onDestroy()
     }
@@ -801,7 +810,8 @@ class MiniActivity : ComponentActivity() {
         root.addView(infoCard(
             "上游与致谢",
             "本项目基于 QITOU（https://github.com/yuppiesnotzhuhao/QITOU）二次开发。\n" +
-                "同时感谢 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目。",
+                "同时感谢 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目；\n" +
+                "更新检查流程参考 MoreLife（MIT）。",
         ), linearParams(bottom = 8))
         val appInfo = packageManager.getApplicationInfo(packageName, 0)
         val buildKind = if (
@@ -816,6 +826,7 @@ class MiniActivity : ComponentActivity() {
                 "目标 SDK：API ${appInfo.targetSdkVersion}\n" +
                 "架构：${Build.SUPPORTED_ABIS.joinToString()}",
         ), linearParams(bottom = 8))
+        root.addView(buildUpdateCard(), linearParams(bottom = 8))
         root.addView(secondaryButton("打开 GitHub 项目") {
             openExternalUrl("https://github.com/super-band/MotoScreen")
         }, linearParams(height = 48, bottom = 4))
@@ -864,6 +875,180 @@ class MiniActivity : ComponentActivity() {
                 "Google ML Kit Barcode Scanning：Google APIs Terms of Service",
         ))
         return scroll
+    }
+
+    private fun buildUpdateCard(): LinearLayout {
+        val card = card()
+        card.addView(sectionLabel("应用更新"))
+        val statusView = bodyText(
+            "当前版本：${currentVersionName()}\n检查 GitHub Release，有新版本可直接下载安装。",
+        )
+        updateStatus = statusView
+        card.addView(statusView)
+        val actionButton = secondaryButton("检查更新") { handleUpdateAction() }
+        updateAction = actionButton
+        card.addView(actionButton, linearParams(height = 48, top = 10))
+        return card
+    }
+
+    private fun currentVersionName(): String =
+        versionLabel().removePrefix("版本 ").substringBefore(" (")
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (updateChecking || updateDownloading) {
+            if (manual) {
+                Toast.makeText(
+                    this,
+                    if (updateDownloading) "更新包正在下载，等它下完" else "正在检查更新",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return
+        }
+        updateChecking = true
+        updatePending = null
+        updateStatus?.text = "正在检查更新…"
+        updateAction?.apply {
+            isEnabled = false
+            text = "检查中…"
+        }
+        val current = currentVersionName()
+        Thread {
+            val result = UpdateChecker.check(current)
+            runOnUiThread {
+                updateChecking = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                applyUpdateResult(result, manual)
+            }
+        }.start()
+    }
+
+    private fun applyUpdateResult(result: UpdateCheckResult, manual: Boolean) {
+        val statusView = updateStatus ?: return
+        val actionButton = updateAction ?: return
+        actionButton.isEnabled = true
+        when (result) {
+            is UpdateCheckResult.Newer -> {
+                val release = result.release
+                updatePending = release
+                val notes = UpdateChecker.summary(release.notes)
+                statusView.text = buildString {
+                    append("发现新版本 v${release.version}")
+                    if (notes.isNotBlank()) append("\n\n$notes")
+                }
+                val size = release.sizeText()
+                actionButton.text = if (size.isBlank()) "下载更新" else "下载更新 · $size"
+                if (manual) {
+                    Toast.makeText(this, "发现新版本 v${release.version}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            is UpdateCheckResult.Current -> {
+                updatePending = null
+                statusView.text = if (result.release == null) {
+                    "GitHub 上还没有发布版本"
+                } else {
+                    "已是最新版本 v${currentVersionName()}"
+                }
+                actionButton.text = "重新检查"
+                if (manual) {
+                    Toast.makeText(this, "已是最新版本", Toast.LENGTH_SHORT).show()
+                }
+            }
+            is UpdateCheckResult.Failed -> {
+                updatePending = null
+                statusView.text = "检查失败：${result.message}"
+                actionButton.text = "重试"
+                if (manual) {
+                    Toast.makeText(this, "检查失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun handleUpdateAction() {
+        if (updateDownloading) {
+            Toast.makeText(this, "更新包正在下载，等它下完", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val release = updatePending
+        if (release == null) {
+            checkForUpdates(manual = true)
+            return
+        }
+        val apkUrl = release.apkUrl
+        if (apkUrl == null) {
+            openExternalUrl(release.pageUrl)
+            return
+        }
+        if (!UpdateDownloader.canInstall(this)) {
+            CarDialogs.builder(this)
+                .setTitle("需要允许安装应用")
+                .setMessage(
+                    "系统默认不允许应用自己发起安装。\n\n" +
+                        "点「去设置」，在「安装未知应用」里给${Brand.CHINESE_NAME}打开权限，" +
+                        "回来再点一次下载。\n\n" +
+                        "只安装本仓库 Release 的签名包，覆盖安装不会丢配置。",
+                )
+                .setPositiveButton("去设置") { _, _ -> UpdateDownloader.openInstallSettings(this) }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        val id = UpdateDownloader.start(this, apkUrl, release.version)
+        if (id == null) {
+            Toast.makeText(this, "启动下载失败，打开发布页手动下载", Toast.LENGTH_SHORT).show()
+            openExternalUrl(release.pageUrl)
+            return
+        }
+        updateDownloadId = id
+        updateDownloading = true
+        updateAction?.apply {
+            isEnabled = false
+            text = "正在下载 0%"
+        }
+        updateHandler.post(updatePoller)
+    }
+
+    private val updatePoller = object : Runnable {
+        override fun run() {
+            if (!updateDownloading) return
+            val progress = UpdateDownloader.progress(this@MiniActivity, updateDownloadId)
+            when {
+                progress == null -> finishUpdateDownload("下载记录丢了，去通知栏点开安装包")
+                progress.state == DownloadManager.STATUS_SUCCESSFUL -> {
+                    updateDownloading = false
+                    updateAction?.apply {
+                        isEnabled = true
+                        text = "重新下载"
+                    }
+                    val error = UpdateDownloader.install(this@MiniActivity, updateDownloadId)
+                    if (error != null) {
+                        updateStatus?.text = "安装包已下载，但系统没能唤起安装器：$error"
+                        Toast.makeText(this@MiniActivity, "去通知栏点开安装包", Toast.LENGTH_LONG).show()
+                    } else {
+                        updateStatus?.text = "下载完成，正在打开系统安装器…"
+                    }
+                }
+                progress.state == DownloadManager.STATUS_FAILED -> {
+                    finishUpdateDownload("下载失败，网络断了或代理连不上，可以重试")
+                }
+                else -> {
+                    val percent = (progress.fraction * 100).toInt()
+                    updateAction?.text = "正在下载 $percent%"
+                    updateHandler.postDelayed(this, 500)
+                }
+            }
+        }
+    }
+
+    private fun finishUpdateDownload(message: String) {
+        updateDownloading = false
+        updateAction?.apply {
+            isEnabled = true
+            text = "重试下载"
+        }
+        updateStatus?.text = message
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun showLicenseAsset(title: String, path: String) {

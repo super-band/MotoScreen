@@ -40,8 +40,8 @@ android {
         applicationId = "com.jiche.carwith.screen"
         minSdk = 29
         targetSdk = 36
-        versionCode = 122
-        versionName = "1.0-beta23"
+        versionCode = 123
+        versionName = "1.0-beta24"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

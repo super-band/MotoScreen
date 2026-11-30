@@ -423,10 +423,8 @@ class MotoLink(
                 // 同时缓存完整画布，避免 CarLife 接收端重启后被 800x384 兜底值覆盖。
                 val canvasW = config.width.coerceIn(240, 1920)
                 val canvasH = config.height.coerceIn(240, 1080)
-                val preferredBottom = VehicleDisplayProfileStore.load(context).insets.bottom
-                    .takeIf { it > 0 } ?: MotoPlayInsets.bottom(canvasH)
-                val bottomInset = preferredBottom.coerceAtMost(canvasH - 240)
-                val contentH = (canvasH - bottomInset).coerceAtLeast(240)
+                val bottomInset = 0
+                val contentH = canvasH
                 VehicleDisplayProfileStore.saveReportedFullCanvas(context, canvasW, canvasH)
                 val sourceChanged = VehicleDisplayProfileStore.applyReportedCanvasToSource(
                     context,

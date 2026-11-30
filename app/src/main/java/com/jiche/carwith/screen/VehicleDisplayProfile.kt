@@ -2,16 +2,6 @@ package com.jiche.carwith.screen
 
 import android.content.Context
 
-/** MotoPlay/PXC dashboards reserve part of the reported canvas for their own status bar. */
-object MotoPlayInsets {
-    fun bottom(canvasH: Int): Int = when {
-        canvasH == 386 -> 40
-        canvasH >= 480 -> 40
-        canvasH >= 384 -> 80
-        else -> (canvasH * 80 / 384).coerceIn(24, 80)
-    }
-}
-
 enum class DisplayScaleMode(
     val storageValue: String,
     val label: String,

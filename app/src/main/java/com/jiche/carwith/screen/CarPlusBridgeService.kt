@@ -214,9 +214,7 @@ class CarPlusBridgeService : Service() {
                     val reported = VehicleDisplayProfileStore.loadReportedFullCanvas(applicationContext)
                     val canvasW = reported?.first ?: 800
                     val canvasH = reported?.second ?: 384
-                    val preferredBottom = VehicleDisplayProfileStore.load(applicationContext)
-                        .insets.bottom.takeIf { it > 0 } ?: MotoPlayInsets.bottom(canvasH)
-                    val bottomInset = preferredBottom.coerceAtMost(canvasH - 240)
+                    val bottomInset = 0
                     pipeline?.configureBikeCanvas(
                         canvasW,
                         canvasH,

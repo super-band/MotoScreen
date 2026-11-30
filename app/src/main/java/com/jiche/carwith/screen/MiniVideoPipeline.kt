@@ -515,6 +515,7 @@ class MiniVideoPipeline(
         codec = null
         inputSurface = null
         MiniState.updateVideoMode("未启动")
+        MiniState.updateEncoderCodec("未启动")
     }
 
     /**

@@ -351,6 +351,8 @@ class CarPlusBridgeService : Service() {
         displayListener = null
         MiniState.running = false
         MiniState.serviceActive = false
+        MiniState.localOnly = false
+        MiniState.localCarLife = false
         MiniState.update("已停止", 0)
         stopHandlebar()
         try {

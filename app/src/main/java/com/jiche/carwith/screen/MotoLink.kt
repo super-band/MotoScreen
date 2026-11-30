@@ -560,6 +560,7 @@ class MotoLink(
                 val ok = pipeline.fallbackToTranscode("no bike pull within 5s")
                 log("[PXC] direct watchdog: fallbackToTranscode=$ok")
                 if (ok) {
+                    VideoModeStore.setForceDirect(context, false)
                     MiniState.setPxc("直通 5 秒无拉帧，已回退转码", Stage.WAIT)
                 }
                 continue

@@ -75,6 +75,7 @@ class CarPlusVideoReceiver(
     @Volatile private var lastFrameNudgeAt = 0L
     @Volatile private var lastTouchProbeAt = 0L
     @Volatile private var lastSenderLaunchAt = 0L
+    @Volatile private var senderRelaunchAttempts = 0
     @Volatile private var touchMissLogged = false
     @Volatile private var startupWarned = false
     @Volatile private var swapRetryDone = false
@@ -140,11 +141,16 @@ class CarPlusVideoReceiver(
                         failures++
                         val now = SystemClock.elapsedRealtime()
                         if (SenderRouter.detect(context) != null &&
-                            now - lastSenderLaunchAt >= 12_000L
+                            now - lastSenderLaunchAt >= 12_000L &&
+                            senderRelaunchAttempts < 3
                         ) {
                             lastSenderLaunchAt = now
+                            senderRelaunchAttempts++
                             val relaunched = SenderRouter.launch(context, log, force = false)
-                            log("[CAR+] sender auto-relaunch requested: $relaunched")
+                            log(
+                                "[CAR+] sender auto-relaunch requested " +
+                                    "($senderRelaunchAttempts/3): $relaunched",
+                            )
                             if (relaunched) {
                                 MiniState.setCar(
                                     "CarWith 画面中断，正在自动打开连接页",
@@ -336,6 +342,7 @@ class CarPlusVideoReceiver(
         cmdOut = cmd.getOutputStream()
         touchOut = sockets[CarPlusProtocol.PORT_TOUCH]?.getOutputStream()
         everConnected = true
+        senderRelaunchAttempts = 0
         log("[CAR+] connected to CarLife sender engine")
         MiniState.setCar("CarLife 发送端已连接，正在握手", Stage.WAIT)
 

@@ -135,10 +135,11 @@ jobs:
         with:
           files: release-assets/*.apk
           generate_release_notes: true
+          make_latest: true
 
       # Build result notification. Runs even if Build failed, so no manual polling.
       - name: Notify WeCom
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
           WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
           BUILD_RESULT: ${{ steps.build.outcome }}

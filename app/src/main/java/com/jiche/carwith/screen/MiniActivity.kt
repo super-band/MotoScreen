@@ -52,6 +52,7 @@ class MiniActivity : ComponentActivity() {
     private lateinit var navigationVolumeSeek: SeekBar
     private lateinit var duckSwitch: Switch
     private lateinit var autoConnectSwitch: Switch
+    private lateinit var directExperimentSwitch: Switch
     private lateinit var audioSummary: TextView
     private lateinit var audioBody: LinearLayout
     private lateinit var audioToggleButton: Button
@@ -570,6 +571,29 @@ class MiniActivity : ComponentActivity() {
 
         val connection = card()
         connection.addView(sectionLabel("连接"))
+        directExperimentSwitch = Switch(this).apply {
+            text = "实验：强制直通（不缩放）"
+            setTextColor(color(R.color.text_heading))
+            textSize = 14f
+            minHeight = dp(48)
+            isChecked = VideoModeStore.isForceDirect(this@MiniActivity)
+            setOnCheckedChangeListener { _, checked ->
+                VideoModeStore.setForceDirect(this@MiniActivity, checked)
+                if (MiniState.serviceActive) {
+                    Toast.makeText(
+                        this@MiniActivity,
+                        "已保存，停止并重新开始投送后生效",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+        connection.addView(directExperimentSwitch)
+        connection.addView(bodyText(
+            "关闭：固定转码，CarWith 高分辨率下采样到仪表画布。\n" +
+                "开启：把 CarWith 当前实际 H.264 原样发给仪表，不缩放；" +
+                "尺寸随实际码流变化，仪表可能黑屏或变形。",
+        ))
         autoConnectSwitch = Switch(this).apply {
             text = "打开应用后自动连接已保存车辆"
             setTextColor(color(R.color.text_heading))
@@ -2701,6 +2725,9 @@ class MiniActivity : ComponentActivity() {
                 color(R.color.success)
             },
         )
+        if (::directExperimentSwitch.isInitialized) {
+            directExperimentSwitch.isChecked = VideoModeStore.isForceDirect(this)
+        }
         autoConnectSwitch.isEnabled = vehicle != null
         autoConnectSwitch.alpha = if (vehicle != null) 1f else 0.55f
         action.setTextColor(

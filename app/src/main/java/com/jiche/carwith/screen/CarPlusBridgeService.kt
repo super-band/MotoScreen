@@ -218,12 +218,14 @@ class CarPlusBridgeService : Service() {
                     val canvasW = reported?.first ?: 800
                     val canvasH = reported?.second ?: 384
                     val bottomInset = 0
+                    val forceDirect = !sourceOnly && VideoModeStore.isForceDirect(applicationContext)
                     pipeline?.configureBikeCanvas(
                         canvasW,
                         canvasH,
                         ScreenFit.STRETCH,
                         CanvasInsets(bottom = bottomInset),
-                        forceTranscode = sourceOnly && !localCarLife,
+                        forceTranscode = sourceOnly || !forceDirect,
+                        forceDirect = forceDirect,
                     )
                     if (motoLink?.isRunning != true) {
                         runCatching { motoLink?.stop() }

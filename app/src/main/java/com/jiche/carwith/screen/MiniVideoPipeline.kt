@@ -33,6 +33,7 @@ class MiniVideoPipeline(
     @Volatile private var lastInsets = CanvasInsets()
     @Volatile private var lastFps = 30
     @Volatile private var lastForceTranscode = false
+    @Volatile private var lastForceDirect = false
     @Volatile private var directActive = false
     @Volatile private var directAwaitKeyframe = true
     @Volatile private var directParamSets: ByteArray? = null
@@ -60,7 +61,10 @@ class MiniVideoPipeline(
         compositor.setSourceRotation(0)
         MiniState.setSourceSize(width, height)
         log("[MINI] source size updated to ${width}x$height rot=0 crop=full fit=STRETCH")
-        if (directActive && targetWidth > 0 &&
+        if (directActive) {
+            MiniState.setOutputSize(width, height, "直通")
+        }
+        if (directActive && targetWidth > 0 && !lastForceDirect &&
             (lastForceTranscode ||
                 !directEligible(width, height, targetWidth, targetHeight, lastFit, lastInsets))
         ) {
@@ -93,6 +97,7 @@ class MiniVideoPipeline(
         insets: CanvasInsets = CanvasInsets(),
         fps: Int = 30,
         forceTranscode: Boolean = false,
+        forceDirect: Boolean = false,
     ) {
         targetWidth = width
         targetHeight = height
@@ -101,23 +106,32 @@ class MiniVideoPipeline(
         lastFps = fps
         lastForceTranscode = forceTranscode
         if (codec != null) return
+        // A later PXC callback may pass defaults; keep an explicitly forced direct path.
+        if (directActive && lastForceDirect && !forceTranscode) return
+        lastForceDirect = forceDirect
         if (directActive &&
             !forceTranscode &&
             directEligible(sourceWidth, sourceHeight, width, height, fit, insets)
         ) {
             return
         }
-        if (!forceTranscode &&
-            directEligible(sourceWidth, sourceHeight, width, height, fit, insets)
+        if (forceDirect ||
+            (!forceTranscode &&
+                directEligible(sourceWidth, sourceHeight, width, height, fit, insets))
         ) {
             directActive = true
             directAwaitKeyframe = true
             directFrames.clear()
             inputSurface = null
-            log("[MINI] DIRECT ${sourceWidth}x$sourceHeight -> ${width}x$height (no re-encode)")
+            val actualW = sourceWidth.takeIf { it > 0 } ?: width
+            val actualH = sourceHeight.takeIf { it > 0 } ?: height
+            log(
+                "[MINI] DIRECT forced=${forceDirect} actual=${actualW}x$actualH " +
+                    "canvas=${width}x$height (no re-encode)",
+            )
             MiniState.updateEncoderCodec("直通 · 原码转发")
             MiniState.updateVideoMode("直通")
-            MiniState.setOutputSize(width, height, "直通")
+            MiniState.setOutputSize(actualW, actualH, "直通")
             return
         }
         log(

@@ -6,7 +6,10 @@ plugins {
 }
 
 val motoSigningProperties = Properties().apply {
-    val localFile = file("${System.getProperty("user.home")}/.android/moto-screen-release.properties")
+    val localFile = file(
+        System.getenv("MOTO_RELEASE_PROPERTIES")
+            ?: "${rootProject.projectDir.parentFile}/MotoScreen-secrets/moto-screen-release.properties",
+    )
     if (localFile.isFile) {
         localFile.inputStream().use(::load)
     }
@@ -35,8 +38,8 @@ android {
         applicationId = "com.jiche.carwith.screen"
         minSdk = 29
         targetSdk = 36
-        versionCode = 120
-        versionName = "1.0-beta21"
+        versionCode = 121
+        versionName = "1.0-beta22"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

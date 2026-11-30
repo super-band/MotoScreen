@@ -122,8 +122,8 @@ internal object CarPlusProtocol {
         val items = listOf(
             text(1, "I_FRAME_INTERVAL") + varint(2, 20),
             text(1, "CONNECT_TYPE") + varint(2, 5),
-            // Experiment 2: let the sender expose / negotiate a landscape resolution option.
-            text(1, "DISABLE_RESOLUTION_OPTION") + varint(2, 0),
+            // Keep the sender from forcing its native virtual-display resolution.
+            text(1, "DISABLE_RESOLUTION_OPTION") + varint(2, 1),
             text(1, "CONTENT_ENCRYPTION") + varint(2, 0),
             text(1, "MEDIA_LYRIC_SUPPORT") + varint(2, 1),
         )

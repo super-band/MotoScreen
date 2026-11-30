@@ -74,6 +74,7 @@ class CarPlusVideoReceiver(
     @Volatile private var lastFrameAt = 0L
     @Volatile private var lastFrameNudgeAt = 0L
     @Volatile private var lastTouchProbeAt = 0L
+    @Volatile private var lastSenderLaunchAt = 0L
     @Volatile private var touchMissLogged = false
     @Volatile private var startupWarned = false
     @Volatile private var swapRetryDone = false
@@ -119,6 +120,7 @@ class CarPlusVideoReceiver(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         AaLog.sink = log
+        lastSenderLaunchAt = SystemClock.elapsedRealtime()
         decoder.setSurface(surface)
         MiniState.update(fps = 0)
         MiniState.setCar("正在等待 CarLife 画面", Stage.WAIT)
@@ -136,6 +138,20 @@ class CarPlusVideoReceiver(
                         waitForSession()
                     } else {
                         failures++
+                        val now = SystemClock.elapsedRealtime()
+                        if (SenderRouter.detect(context) != null &&
+                            now - lastSenderLaunchAt >= 12_000L
+                        ) {
+                            lastSenderLaunchAt = now
+                            val relaunched = SenderRouter.launch(context, log, force = false)
+                            log("[CAR+] sender auto-relaunch requested: $relaunched")
+                            if (relaunched) {
+                                MiniState.setCar(
+                                    "CarWith 画面中断，正在自动打开连接页",
+                                    Stage.WAIT,
+                                )
+                            }
+                        }
                         if (SenderRouter.detect(context) == null) {
                             // 发送端根本没装：别再空转探测端口，提示安装后退出
                             log("[CAR+] 发送端未安装，停止重连")
@@ -503,7 +519,9 @@ class CarPlusVideoReceiver(
             w,
             h,
             requestedFps,
-            needAdapterScreen = true,
+            // CarWith 在 adapter-screen 模式下会用原生 1280x768 覆盖请求尺寸；
+            // 关掉后才会按 98311 的 800x386 编码，直通才有机会成立。
+            needAdapterScreen = false,
             saveArea = null,
             drawUIOutsideSafeArea = false,
         )

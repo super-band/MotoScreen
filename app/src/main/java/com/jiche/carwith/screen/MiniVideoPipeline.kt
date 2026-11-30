@@ -120,6 +120,11 @@ class MiniVideoPipeline(
             MiniState.setOutputSize(width, height, "直通")
             return
         }
+        log(
+            "[MINI] direct skipped source=${sourceWidth}x$sourceHeight " +
+                "canvas=${width}x$height fit=$fit insets=${insets.summary()} " +
+                "forceTranscode=$forceTranscode",
+        )
         directActive = false
         directFrames.clear()
         // H.264 4:2:0 requires even dimensions; the bike reports its native canvas at runtime.

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.jiche.carwith.screen.sender
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 
 /**
  * 小米 CarWith（com.miui.carlink）发送端。CarWith 的「CarLife 组件」在
@@ -16,6 +18,13 @@ object CarWithSender : Sender {
 
     private const val PKG = "com.miui.carlink"
 
+    /** 小米 CarWith 的无线连接页；部分版本是 private，失败后再走通用入口。 */
+    private val wirelessEntries = listOf(
+        "com.carwith.launcher.settings.phone.carlife.CarLifeWirelessConnectActivity",
+        "com.carwith.launcher.settings.phone.carlife.CarLifeWlanConnectActivity",
+        "com.carwith.launcher.settings.phone.carlife.CarLifeConnectActivity",
+    )
+
     override fun isInstalled(context: Context): Boolean =
         isSenderPackageInstalled(context, PKG)
 
@@ -29,6 +38,26 @@ object CarWithSender : Sender {
             context.packageManager.getPackageInfo(PKG, 0).versionName
         }.getOrNull() ?: "?"
         log("[SENDER] installed CarWith package: $PKG version=$version")
+        for (activity in wirelessEntries) {
+            try {
+                context.startActivity(
+                    Intent().apply {
+                        component = ComponentName(PKG, activity)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                        )
+                    },
+                )
+                log("[SENDER] launched CarWith wireless page: $activity")
+                return true
+            } catch (error: Exception) {
+                log(
+                    "[SENDER] CarWith wireless page rejected: $activity " +
+                        error.javaClass.simpleName,
+                )
+            }
+        }
         val ok = launchSenderApp(context, PKG, "小米 CarWith", log)
         if (ok) {
             log("[SENDER] 小米 CarWith 已拉起，请在其界面进入「CarLife → 无线连接」")

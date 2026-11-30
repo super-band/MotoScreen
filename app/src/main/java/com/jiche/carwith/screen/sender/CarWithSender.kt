@@ -18,7 +18,16 @@ object CarWithSender : Sender {
 
     private const val PKG = "com.miui.carlink"
 
-    /** 小米 CarWith 的无线连接页；部分版本是 private，失败后再走通用入口。 */
+    /**
+     * 先打开 CarWith 自己导出的连接/屏幕设置页；无线连接 Activity 本身是 private，
+     * 外部应用直接启动会被 MIUI 拒绝（SecurityException）。
+     */
+    private val exportedEntries = listOf(
+        "com.carwith.launcher.settings.phone.UCarConnectInfoActivity",
+        "com.carwith.launcher.settings.phone.UCarScreenSettingsActivity",
+    )
+
+    /** 旧版本或部分固件里可能可用的无线连接页；失败后再走通用入口。 */
     private val wirelessEntries = listOf(
         "com.carwith.launcher.settings.phone.carlife.CarLifeWirelessConnectActivity",
         "com.carwith.launcher.settings.phone.carlife.CarLifeWlanConnectActivity",
@@ -38,6 +47,26 @@ object CarWithSender : Sender {
             context.packageManager.getPackageInfo(PKG, 0).versionName
         }.getOrNull() ?: "?"
         log("[SENDER] installed CarWith package: $PKG version=$version")
+        for (activity in exportedEntries) {
+            try {
+                context.startActivity(
+                    Intent().apply {
+                        component = ComponentName(PKG, activity)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                        )
+                    },
+                )
+                log("[SENDER] launched CarWith connection page: $activity")
+                return true
+            } catch (error: Exception) {
+                log(
+                    "[SENDER] CarWith connection page rejected: $activity " +
+                        error.javaClass.simpleName,
+                )
+            }
+        }
         for (activity in wirelessEntries) {
             try {
                 context.startActivity(

@@ -1,97 +1,164 @@
-# 机车投屏 · 小米适配版（Moto Screen）
+# 机车投屏 · Moto Screen
 
-把手机画面和声音投送到 **春风 CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 桥接工具。
+把手机上的 CarLife 画面投送到 **CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 应用。
 
+当前正式版：**1.0.2**
+
+- 包名：`com.jiche.carwith.screen`
 - 作者：super-band
-- 项目地址：https://github.com/super-band/MotoScreen
+- 项目：https://github.com/super-band/MotoScreen
+- 下载：https://github.com/super-band/MotoScreen/releases/latest
 
-本仓库基于 [yuppiesnotzhuhao/QITOU](https://github.com/yuppiesnotzhuhao/QITOU)（AGPL-3.0）二次开发，
-将发送端从 OPPO Car+ 扩展为 **百度 CarLife+**，使小米及其他非 OPPO 机型可用。
+> 本项目与 CFMOTO、小米、百度、OPPO、荣耀等厂商无隶属或官方合作关系。
+> 协议实现参考了 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目。
 
-> 与 OPPO、百度、CFMOTO、Google 无任何隶属或官方合作关系。协议互通实现借鉴
-> OpenCfMoto、CarPToCarL、CarVeX 等开源项目。
+## 功能
 
-## 功能概览
+- 将手机 CarLife 画面和声音投送到 CF450 系列 MotoPlay 仪表
+- 仪表触控回传手机
+- 扫码或手动填写 Wi-Fi 配对
+- 音乐、导航双音量独立调节
+- 本地 CarLife 模式：不连接仪表，直接把手机作为 CarLife 显示端
+- 模拟输出：在手机上预览实际发送给仪表的布局，固定走转码链路
+- 诊断日志导出：生成可分享的 ZIP 诊断包
+- 不依赖 Root、Shizuku、无障碍、悬浮窗或 Xposed
 
-- 将 CarLife 画面（H.264）与声音（音乐 / 导航双音量）投送到 CF450 系列仪表
-- 仪表端触控回传手机
-- 扫码 / 热点配对
-- 不依赖 Root、Shizuku、无障碍、悬浮窗，也不需要 Android Auto / CarPlay
-- 输出画布 800×384，底部保留 80 px 仪表安全区
+## 发送端支持
 
-## 与上游版本的区别
-
-上游 MOTO 仅支持 OPPO Car+ 作为发送端，其中协议层（CarLife 车机端 + CFMOTO PXC）
-本身与手机品牌无关。本分支只改动发送端适配层：
-
-| 模块 | 本分支改动 |
+| 发送端 | 说明 |
 |---|---|
-| 发送端抽象 `sender/`（新增） | 支持百度 CarLife+（`com.baidu.carlife`），自动探测并拉起 |
-| `CarPlusBridgeService` | 发送端检测与拉起改走 `SenderRouter` |
-| `CarPlusVideoReceiver` / `MiniVideoPipeline` / `MotoWifi` / `MotoLink` / `MotoAudioPlayer` | 不改动 |
+| 小米 CarWith | 主力支持，优先自动探测和拉起 |
+| 百度 CarLife+ | 兼容支持 |
+| OPPO / 一加 / realme Car+ | 兼容支持 |
+| vivo / iQOO 智能车载 | 兼容支持 |
+| 荣耀车联 | 兼容支持 |
 
-媒体链路不变：
+应用本身不内置车联服务，实际可用性取决于手机厂商、系统版本和已安装的车联应用。
 
-```
-百度 CarLife+ / OPPO Car+ 发送端
-  → 本机 CarLife 车机端口 7240/8240/9240/9241/9340
-  → H.264 解码与应用内控制画面
-  → 800x384 H.264，底部保留 80 px 仪表安全区
-  → CFMOTO EasyConn / PXC
-  → CF450 系列 MotoPlay
-```
+## 画面模式
+
+### 直通模式（默认）
+
+开启后，应用把 CarWith 当前实际输出的 H.264 码流原样转发给仪表，不做缩放和重编码。
+
+- 分辨率不写死，跟随 CarWith 当前 SPS 实际尺寸
+- CarWith 改成 1280×768、1920×1080 或其他尺寸时，直通自动使用新尺寸
+- 仪表如果能在内部缩放，会按自己的屏幕显示
+- 默认开启
+
+### 转码模式
+
+关闭直通开关后，应用会把 CarWith 画面缩放到仪表画布，再编码发送。
+
+- 适合仪表无法直接接收当前 CarWith 分辨率的情况
+- 模拟输出固定使用转码模式
+
+### 5 秒看门狗
+
+仪表请求画面后，如果 5 秒内没有开始拉取视频帧，应用会自动：
+
+1. 关闭直通
+2. 创建编码器
+3. 请求关键帧
+4. 回退到转码
+
+如果仪表仍在拉帧但肉眼看到黑屏、花屏或变形，协议层无法自动判断。此时：
+
+1. 关闭首页「直通模式」开关
+2. 停止投送
+3. 重新连接
 
 ## 环境要求
 
-- Android 手机（Android 10+，小米机型需 HyperOS / MIUI）
-- 已安装 **百度 CarLife+** 并登录（小米手机应用商店或官网下载）
-- CFMOTO CF450 系列（MotoPlay）
-- 权限：附近 Wi-Fi、通知、相机（扫码）、蓝牙连接、定位（Android 12-）
+- Android 10 及以上（minSdk 29）
+- 小米 / Redmi 机型建议 HyperOS，安装小米 CarWith
+- CFMOTO CF450 系列仪表，打开 MotoPlay 页面
+- 权限：附近 Wi-Fi、通知、相机（扫码）、蓝牙、定位（Android 12+）
 
-## 安装与使用
+HyperOS 建议把本应用的省电策略设为「无限制」，并允许自启动，否则息屏后可能被系统中断。
 
-1. 安装本应用，授予上述权限
-2. **HyperOS 必做**：设置 → 应用 → 机车投屏 → 省电策略改为"无限制"，并允许自启动，
-   否则息屏后投送会中断
-3. 打开机车投屏，扫码或手动配对 CF450 系列仪表热点
-4. 应用会拉起百度 CarLife+，在其界面选择"无线连接"进入车机模式
-5. 仪表出现画面后即可使用；音乐 / 导航音量可在应用内分别调节
+## 安装
 
-## 从源码构建
+从 [Releases](https://github.com/super-band/MotoScreen/releases/latest) 下载：
+
+- `MotoScreen-<版本>-release.apk`：正式签名包，可直接覆盖安装
+- `MotoScreen-<版本>-debug.apk`：调试包，仅用于开发
+
+应用内「关于 → 检查更新」也会读取 GitHub 最新 Release。
+
+## 使用
+
+1. 在仪表打开 MotoPlay，停留在手机互联页面
+2. 手机连接仪表 Wi-Fi，或通过应用扫码 / 手动填写热点
+3. 打开机车投屏，点击连接
+4. 应用会尝试拉起 CarWith
+5. 在 CarWith 中进入「CarLife → 无线连接」
+6. 仪表出现画面后即可使用
+
+### CarWith 自动拉起的限制
+
+CarWith 的无线连接页在部分版本中是 `private` Activity，外部应用直接启动会被 MIUI 拒绝。应用会：
+
+- 优先尝试能启动 CarLife 引擎的入口
+- 失败时尝试打开 CarWith 导出的连接/设置页
+- 仍然失败时提示手动进入「CarLife → 无线连接」
+
+因此部分机型仍需要手动点一次无线连接页，这不是应用崩溃。
+
+## 构建
+
+要求：
+
+- JDK 17
+- Android SDK Platform 36
+- Android Build Tools 35.0.0
 
 ```bash
 git clone https://github.com/super-band/MotoScreen.git
 cd MotoScreen
-# Android Studio 打开，Sync 后 Build → Build APK
-# 或命令行：
-./gradlew assembleRelease
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
 
-## 持续集成
+Release 签名通过仓库 Secrets 配置：
 
-仓库内置 GitHub Actions（`.github/workflows/build.yml`）：
+- `MOTO_RELEASE_KEYSTORE_BASE64`
+- `MOTO_RELEASE_STORE_PASSWORD`
+- `MOTO_RELEASE_KEY_ALIAS`
+- `MOTO_RELEASE_KEY_PASSWORD`
 
-- push / PR 到 `main`：自动跑 lint + 单测，构建 debug / release APK；
-- **main 每次构建成功后自动发布/刷新 GitHub Release「latest」并附 APK**，
-  直接在 [Releases](../../releases) 页下载即可；
-- 推送 `v*` 标签（如 `v0.10.2`）：创建正式版 Release 并附 APK。
+未配置时 CI 会产出未签名 release 和可安装的 debug 包。
 
-release 签名（可选）：在仓库 Settings → Secrets and variables → Actions 配置
-`MOTO_RELEASE_KEYSTORE_BASE64`（keystore 的 base64）、`MOTO_RELEASE_STORE_PASSWORD`、
-`MOTO_RELEASE_KEY_ALIAS`、`MOTO_RELEASE_KEY_PASSWORD` 后，release APK 将自动签名；
-未配置则请下载 debug APK 安装（release 为未签名包，无法直接安装）。
+## CI
+
+`.github/workflows/build.yml` 的行为：
+
+- push 到 `main`：lint、单测、构建 debug/release，并刷新 rolling Release `latest`
+- 推送 `v*` 标签：创建正式版 Release 并上传 APK
+- 可选配置 `WECOM_WEBHOOK`，构建成功/失败会直接发送企业微信通知
 
 ## 已知限制
 
-- CarLife+ 的无线发现机制能否被本机虚拟车机端直接唤起，仍在验证；
-  若卡在连接阶段，请手动在 CarLife+ 内发起无线连接
-- `WifiNetworkSpecifier` 连接仪表热点时每次都会弹系统确认框，属系统行为
-- CFMOTO 仪表固件升级可能改动 PXC 协议，导致投送失效
-- 触控转发在部分 CarLife+ 版本上可能不生效
+- CarWith 无线连接页可能无法被外部应用直接打开，需要手动点击
+- 直通是否可用取决于仪表解码器和缩放能力；不同固件可能不同
+- 仪表固件升级可能改变 PXC 协议，导致投送失效
+- 模拟输出固定走转码，不能用来验证直通画面
+- 触控转发在部分 CarLife 版本上可能不生效
+
+## 目录
+
+```text
+app/src/main/java/com/jiche/carwith/screen/
+  MiniActivity.kt              主界面与关于页
+  CarPlusBridgeService.kt      前台服务与投送生命周期
+  MiniVideoPipeline.kt         解码、直通/转码、编码
+  MotoLink.kt                  PXC 仪表协议与帧发送
+  carplus/                     CarLife 接收与协议
+  sender/                      各手机车联发送端适配
+```
 
 ## License
 
 [AGPL-3.0](LICENSE)
 
-基于 QITOU（Copyright 2026 yuppiesnotzhuhao）修改。分发本软件或其衍生版本时，
-须保留本许可与版权声明，并公开完整源码。
+本项目基于 QITOU（Copyright 2026 yuppiesnotzhuhao）二次开发。分发本软件或其衍生版本时，必须保留版权与许可声明，并按 AGPL 要求提供 Corresponding Source。

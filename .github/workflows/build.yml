@@ -162,24 +162,24 @@ jobs:
           if [ "$RESULT" = "success" ]; then
             TITLE="✅ 机车投屏构建成功"
             CONTENT=$(printf '%s\n' \
-              "**${TITLE}**" \
-              "> 版本：${VERSION}" \
-              "> 提交：${SHA}" \
-              "> 分支：main" \
-              "> [查看构建](${RUN_URL})" \
-              "> [下载更新](${RELEASE_URL})")
+              "${TITLE}" \
+              "版本：${VERSION}" \
+              "提交：${SHA}" \
+              "分支：main" \
+              "构建：${RUN_URL}" \
+              "下载：${RELEASE_URL}")
           else
             TITLE="❌ 机车投屏构建失败"
             CONTENT=$(printf '%s\n' \
-              "**${TITLE}**" \
-              "> 版本：${VERSION}" \
-              "> 提交：${SHA}" \
-              "> 状态：${RESULT}" \
-              "> [查看日志](${RUN_URL})")
+              "${TITLE}" \
+              "版本：${VERSION}" \
+              "提交：${SHA}" \
+              "状态：${RESULT}" \
+              "日志：${RUN_URL}")
           fi
 
           jq -n --arg content "$CONTENT" \
-            '{msgtype:"markdown",markdown:{content:$content}}' > /tmp/wecom.json
+            '{msgtype:"text",text:{content:$content}}' > /tmp/wecom.json
           curl -sS -m 15 -X POST "$WECOM_WEBHOOK" \
             -H 'Content-Type: application/json' \
             --data-binary @/tmp/wecom.json || true

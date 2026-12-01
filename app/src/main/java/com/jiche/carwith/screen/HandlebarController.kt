@@ -18,6 +18,7 @@ package com.jiche.carwith.screen
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
@@ -244,6 +245,7 @@ internal class HandlebarController(
                 log(
                     "[BTN] heartbeat #$keepAliveTicks: sessionActive=${session?.isActive} " +
                         "keyEvents=$keyEventCount volumeEvents=$volumeEventCount " +
+                        "bt=${bluetoothProfileSummary()} " +
                         "(${if (keyEventCount + volumeEventCount == 0) "still waiting for AVRCP input — check Bluetooth pairing" else "receiving input"})",
                 )
             }
@@ -340,7 +342,35 @@ internal class HandlebarController(
             }
         }.getOrElse { "[BTN] bluetooth: state unavailable (${it.message})" }
         log(line)
+        log("[BTN] bluetooth profiles: A2DP=${profileStateName(BluetoothProfile.A2DP)} " +
+            "HFP=${profileStateName(BluetoothProfile.HEADSET)}")
+        if (!isAnyAudioProfileConnected()) {
+            log(
+                "[BTN] WARNING: A2DP/HFP not connected — handlebar AVRCP will not reach the phone. " +
+                    "Connect CFMOTO-18ccd1 (media/phone audio) in system Bluetooth first.",
+            )
+        }
     }
+
+    private fun profileStateName(profile: Int): String = runCatching {
+        val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+            ?: return "no-adapter"
+        when (adapter.getProfileConnectionState(profile)) {
+            BluetoothProfile.STATE_CONNECTED -> "CONNECTED"
+            BluetoothProfile.STATE_CONNECTING -> "CONNECTING"
+            BluetoothProfile.STATE_DISCONNECTING -> "DISCONNECTING"
+            BluetoothProfile.STATE_DISCONNECTED -> "DISCONNECTED"
+            else -> "UNKNOWN"
+        }
+    }.getOrElse { "ERR(${it.javaClass.simpleName})" }
+
+    private fun isAnyAudioProfileConnected(): Boolean =
+        profileStateName(BluetoothProfile.A2DP) == "CONNECTED" ||
+            profileStateName(BluetoothProfile.HEADSET) == "CONNECTED"
+
+    private fun bluetoothProfileSummary(): String =
+        "A2DP=${profileStateName(BluetoothProfile.A2DP)}," +
+            "HFP=${profileStateName(BluetoothProfile.HEADSET)}"
 
     @Suppress("DEPRECATION")
     private fun hasBluetoothConnectPermission(): Boolean =

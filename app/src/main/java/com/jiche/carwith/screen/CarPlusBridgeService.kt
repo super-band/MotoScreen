@@ -166,7 +166,11 @@ class CarPlusBridgeService : Service() {
         pipeline = pipe
         MiniRuntime.pipeline = pipe
         audioPlayer = MotoAudioPlayer(applicationContext, MiniState::log)
-        bluetoothKeeper = BluetoothA2dpKeeper(applicationContext, MiniState::log).also { it.start() }
+        bluetoothKeeper = BluetoothA2dpKeeper(
+            applicationContext,
+            MiniState::log,
+            allowHandlebarLink = !sourceOnly,
+        ).also { it.start() }
         val input = pipe.decoderInputSurface
         if (input == null) {
             MiniState.update("视频合成器启动失败")

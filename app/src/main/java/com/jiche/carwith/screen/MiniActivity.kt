@@ -1242,7 +1242,8 @@ class MiniActivity : ComponentActivity() {
             showHandlebarMappingDialog()
         }, linearParams(height = 48, bottom = 5))
         tools.addView(bodyText(
-            "需要手机与车机蓝牙配对。默认：返回/前进、选择、长按主页；可在这里改映射。",
+            "启用后会自动连接车机 A2DP 以接收手把 AVRCP；App 声音仍走手机扬声器。\n" +
+                "默认：返回/前进、选择、长按主页；可在这里改映射。",
         ))
         tools.addView(secondaryButton("CarLife 源分辨率请求") {
             showCarlifeSourceDialog()

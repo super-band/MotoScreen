@@ -19,6 +19,7 @@ import kotlin.concurrent.thread
 class BluetoothA2dpKeeper(
     private val context: Context,
     private val log: (String) -> Unit,
+    private val allowHandlebarLink: Boolean = true,
 ) {
     @Volatile private var running = false
     private var worker: Thread? = null
@@ -35,8 +36,8 @@ class BluetoothA2dpKeeper(
             connectionAttempts = 0
             nextAttemptAt = 0L
             lastReportedState = null
-            if (AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH) {
-                MiniState.setBluetooth("正在检查车机蓝牙", Stage.WAIT)
+            if (maintainsLink()) {
+                MiniState.setBluetooth("正在检查车机蓝牙 · 车把按键", Stage.WAIT)
             }
         }
 
@@ -46,7 +47,7 @@ class BluetoothA2dpKeeper(
             connectionAttempts = 0
             nextAttemptAt = 0L
             lastReportedState = null
-            if (AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH) {
+            if (maintainsLink()) {
                 MiniState.setBluetooth("蓝牙服务已断开", Stage.ERROR)
             }
         }
@@ -56,20 +57,29 @@ class BluetoothA2dpKeeper(
         if (running) return
         AudioVolumeStore.attach(context)
         running = true
-        val useBikeAudio =
-            AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH
+        val useBikeAudio = maintainsLink()
+        if (useBikeAudio && AudioVolumeStore.current.outputRoute == AudioOutputRoute.PHONE) {
+            log("[BT] A2DP link enabled for handlebar keys; app PCM stays on phone speaker")
+        }
         MiniState.setBluetooth(
-            if (useBikeAudio) "正在检查车机蓝牙" else "手机音频模式，不主动连接车机蓝牙",
+            if (useBikeAudio) {
+                "正在检查车机蓝牙 · 车把按键"
+            } else {
+                "手机音频模式，车把按键关闭，不连接车机蓝牙"
+            },
             if (useBikeAudio) Stage.WAIT else Stage.OFF,
         )
         worker = thread(name = "a2dp-keeper", isDaemon = true) {
             while (running) {
                 try {
-                    if (AudioVolumeStore.current.outputRoute != AudioOutputRoute.BIKE_BLUETOOTH) {
+                    if (!maintainsLink()) {
                         connectionAttempts = 0
                         nextAttemptAt = 0L
                         lastReportedState = null
-                        MiniState.setBluetooth("手机音频模式，不主动连接车机蓝牙", Stage.OFF)
+                        MiniState.setBluetooth(
+                            "手机音频模式，车把按键关闭，不连接车机蓝牙",
+                            Stage.OFF,
+                        )
                         Thread.sleep(5_000)
                         continue
                     }
@@ -216,6 +226,15 @@ class BluetoothA2dpKeeper(
             return false
         }
     }
+
+    /**
+     * A2DP is needed either for bike audio or as the transport for handlebar AVRCP.
+     * When it is only for buttons, MotoAudioPlayer keeps the app's PCM on the phone
+     * speaker instead of following the A2DP sink.
+     */
+    private fun maintainsLink(): Boolean =
+        AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH ||
+            (allowHandlebarLink && HbMap.isEnabled(context))
 
     private fun hasBluetoothPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||

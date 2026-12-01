@@ -167,8 +167,15 @@ class MotoAudioPlayer(
                 .build()
             if (device != null) {
                 if (!track.setPreferredDevice(device)) {
-                    track.release()
-                    error("preferred route rejected: ${routeLabel()}")
+                    if (effectiveRoute() == AudioOutputRoute.PHONE) {
+                        // A bike A2DP link may exist only for AVRCP. If the phone
+                        // speaker cannot be pinned, fall back to the system router
+                        // instead of killing playback.
+                        log("[AUDIO] phone speaker preference rejected; using system route")
+                    } else {
+                        track.release()
+                        error("preferred route rejected: ${routeLabel()}")
+                    }
                 }
             }
             track.play()
@@ -196,13 +203,26 @@ class MotoAudioPlayer(
     }
 
     private fun resolveExplicitDevice(): AudioDeviceInfo? {
-        if (effectiveRoute() != AudioOutputRoute.BIKE_BLUETOOTH) return null
-        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
-            .sortedByDescending {
-                it.productName?.toString()?.contains("CFMOTO", ignoreCase = true) == true
-            }
-            .firstOrNull()
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        if (effectiveRoute() == AudioOutputRoute.BIKE_BLUETOOTH) {
+            return outputs
+                .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+                .sortedByDescending { isBikeA2dp(it) }
+                .firstOrNull()
+        }
+
+        // Handlebar AVRCP needs an A2DP link. If that link is the CFMOTO bike,
+        // keep this app's PCM on the phone speaker instead of the bike sink.
+        if (outputs.none { isBikeA2dp(it) }) return null
+        return outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    }
+
+    private fun isBikeA2dp(device: AudioDeviceInfo): Boolean {
+        if (device.type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return false
+        val name = device.productName?.toString().orEmpty()
+        return name.contains("CFMOTO", ignoreCase = true) ||
+            name.contains("CarBT", ignoreCase = true) ||
+            name.contains("Car Multimedia", ignoreCase = true)
     }
 
     private fun applyRouteLocked(device: AudioDeviceInfo?) {

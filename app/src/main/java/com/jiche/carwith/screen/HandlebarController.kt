@@ -135,7 +135,6 @@ internal class HandlebarController(
     private var volumeObserver: ContentObserver? = null
     private var started = false
 
-    private val pendingTaps = HashMap<HbGesture, Runnable>()
     private val held = HashMap<String, HeldState>()
     private var pinnedVolume: Int? = null
     private var userVolume = -1
@@ -212,12 +211,12 @@ internal class HandlebarController(
 
         override fun onSkipToPrevious() {
             log("[BTN] AVRCP transport onSkipToPrevious")
-            detectTap(HbGesture.NAV_BACK, HbGesture.NAV_BACK_2)
+            emit(HbGesture.NAV_BACK)
         }
 
         override fun onSkipToNext() {
             log("[BTN] AVRCP transport onSkipToNext")
-            detectTap(HbGesture.NAV_FWD, HbGesture.NAV_FWD_2)
+            emit(HbGesture.NAV_FWD)
         }
 
         override fun onPlay() {
@@ -420,7 +419,6 @@ internal class HandlebarController(
         reasserted = false
         handler.removeCallbacksAndMessages(null)
         inputManager?.unregisterInputDeviceListener(inputListener)
-        pendingTaps.clear()
         held.clear()
         volumeObserver?.let { context.contentResolver.unregisterContentObserver(it) }
         volumeObserver = null
@@ -639,8 +637,9 @@ internal class HandlebarController(
         if (HbMap.holdsEnabled(context) && heldMs >= longMs) {
             emit(longGestureOf(channel))
         } else {
-            val (single, double) = tapGesturesOf(channel)
-            detectTap(single, double)
+            val (single, _) = tapGesturesOf(channel)
+            log("[BTN] KEY-UP channel=$channel → immediate ${single.id}")
+            emit(single)
         }
     }
 
@@ -656,8 +655,6 @@ internal class HandlebarController(
         }.getOrDefault(25)
         val up = jump > 0
         val single = if (up) HbGesture.NAV_BACK else HbGesture.NAV_FWD
-        val double = if (up) HbGesture.NAV_BACK_2 else HbGesture.NAV_FWD_2
-        val forceDouble = magnitude >= doubleTapSteps(maxVolume)
 
         // Put the stream back before doing UI work; otherwise the next press is measured
         // from a moving baseline or has no headroom at volume 0/max.
@@ -671,10 +668,9 @@ internal class HandlebarController(
         }
         log(
             "[BTN] AVRCP VOLUME: ${if (up) "+" else ""}$jump (pinned=$pinned now=$now) " +
-                "→ ${if (up) "UP" else "DOWN"} forceDouble=$forceDouble " +
-                "(doubleThreshold=${doubleTapSteps(maxVolume)}, max=$maxVolume)",
+                "→ ${if (up) "UP" else "DOWN"} max=$maxVolume",
         )
-        detectTap(single, double, forceDouble)
+        emit(single)
     }
 
     private fun enterPress() {
@@ -688,28 +684,7 @@ internal class HandlebarController(
             return
         }
         lastEnterAt = now
-        detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
-    }
-
-    private fun detectTap(single: HbGesture, double: HbGesture, forceDouble: Boolean = false) {
-        val pending = pendingTaps[single]
-        if (forceDouble || pending != null) {
-            if (pending != null) {
-                handler.removeCallbacks(pending)
-                pendingTaps.remove(single)
-            }
-            log("[BTN] DOUBLE-TAP gesture=${double.id} (windowHit=${pending != null} forced=$forceDouble)")
-            emit(double)
-            return
-        }
-        val runnable = Runnable {
-            pendingTaps.remove(single)
-            log("[BTN] SINGLE-TAP gesture=${single.id} (window elapsed, no second press)")
-            emit(single)
-        }
-        pendingTaps[single] = runnable
-        log("[BTN] tap window opened for ${single.id} (${HbMap.doubleTapMs(context)}ms)")
-        handler.postDelayed(runnable, HbMap.doubleTapMs(context))
+        emit(HbGesture.SELECT)
     }
 
     private fun emit(gesture: HbGesture) {
@@ -847,9 +822,6 @@ internal class HandlebarController(
         const val REASSERT_GAP_MS = 500L
         const val MEDIA_CHANNEL = "moto_handlebar_media"
         const val MEDIA_NOTIFICATION_ID = 7
-
-        fun doubleTapSteps(maxVolume: Int): Int =
-            kotlin.math.max(2, kotlin.math.ceil(maxVolume * 0.12).toInt())
 
         fun maxGestureSteps(maxVolume: Int): Int =
             kotlin.math.max(4, kotlin.math.ceil(maxVolume * 0.28).toInt())

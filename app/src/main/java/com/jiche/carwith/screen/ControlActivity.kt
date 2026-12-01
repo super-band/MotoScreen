@@ -135,15 +135,20 @@ class ControlActivity : Activity() {
         renderFps()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-            MiniState.log(
-                "[BTN] ACTIVITY KEY code=${event.keyCode} action=" +
-                    "${if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"} " +
-                    "repeat=${event.repeatCount} device=${event.deviceId} source=0x${event.source.toString(16)}",
-            )
-        }
-        return super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        MiniState.log(
+            "[BTN] ACTIVITY KEY code=$keyCode action=DOWN repeat=${event.repeatCount} " +
+                "device=${event.deviceId} source=0x${event.source.toString(16)}",
+        )
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        MiniState.log(
+            "[BTN] ACTIVITY KEY code=$keyCode action=UP repeat=${event.repeatCount} " +
+                "device=${event.deviceId} source=0x${event.source.toString(16)}",
+        )
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onResume() {

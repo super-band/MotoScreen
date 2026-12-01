@@ -110,7 +110,7 @@ internal object HbMap {
         prefs(context).getLong(KEY_DOUBLE_MS, 350L).coerceIn(180L, 900L)
 
     fun longPressMs(context: Context): Long =
-        prefs(context).getLong(KEY_LONG_MS, 550L).coerceIn(300L, 1_500L)
+        prefs(context).getLong(KEY_LONG_MS, 600L).coerceIn(300L, 1_500L)
 
     fun holdsEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_HOLDS, true)
 
@@ -154,7 +154,11 @@ internal class HandlebarController(
     @Volatile private var volumeEventCount = 0
     @Volatile private var keepAliveTicks = 0
 
-    private data class HeldState(var downAt: Long, var longFired: Boolean)
+    private data class HeldState(
+        var downAt: Long,
+        var longFired: Boolean,
+        var repeat: Runnable? = null,
+    )
 
     private val mediaAttrs by lazy {
         AudioAttributes.Builder()
@@ -419,6 +423,7 @@ internal class HandlebarController(
         reasserted = false
         handler.removeCallbacksAndMessages(null)
         inputManager?.unregisterInputDeviceListener(inputListener)
+        held.values.forEach { state -> state.repeat?.let(handler::removeCallbacks) }
         held.clear()
         volumeObserver?.let { context.contentResolver.unregisterContentObserver(it) }
         volumeObserver = null
@@ -614,8 +619,11 @@ internal class HandlebarController(
         if (repeatCount == 0) {
             state.downAt = SystemClock.elapsedRealtime()
             state.longFired = false
+            scheduleLongPress(channel, state)
         } else if (!state.longFired && HbMap.holdsEnabled(context)) {
-            // Key repeat is how many pods express a long press.
+            // Some pods express a long press through key repeat instead of down/up timing.
+            state.repeat?.let(handler::removeCallbacks)
+            state.repeat = null
             state.longFired = true
             state.downAt = 0L
             log("[BTN] LONG-PRESS (repeat) channel=$channel key=${keyName(keyCode)} repeat=$repeatCount")
@@ -623,11 +631,40 @@ internal class HandlebarController(
         }
     }
 
+    private fun scheduleLongPress(channel: String, state: HeldState) {
+        state.repeat?.let(handler::removeCallbacks)
+        state.repeat = null
+        if (!HbMap.holdsEnabled(context) || channel == "sel") return
+        val runnable = object : Runnable {
+            override fun run() {
+                val current = held[channel] ?: return
+                if (current.downAt == 0L || !started) return
+                if (!current.longFired) {
+                    current.longFired = true
+                    log(
+                        "[BTN] LONG-PRESS channel=$channel " +
+                            "after=${HbMap.longPressMs(context)}ms — start repeat",
+                    )
+                    emit(longGestureOf(channel))
+                } else {
+                    emit(longGestureOf(channel))
+                }
+                handler.postDelayed(this, REPEAT_MS)
+            }
+        }
+        state.repeat = runnable
+        handler.postDelayed(runnable, HbMap.longPressMs(context))
+    }
+
     private fun onKeyUp(keyCode: Int) {
         val channel = channelOf(keyCode) ?: return
         val state = held[channel] ?: return
+        state.repeat?.let(handler::removeCallbacks)
+        state.repeat = null
         if (state.longFired) {
             state.longFired = false
+            state.downAt = 0L
+            log("[BTN] KEY-UP channel=$channel after long/repeat — no extra click")
             return
         }
         val heldMs = SystemClock.elapsedRealtime() - state.downAt
@@ -710,8 +747,9 @@ internal class HandlebarController(
 
         HbGesture.SELECT,
         HbGesture.SELECT_2,
-        HbGesture.SELECT_LONG,
         -> HbAction.SELECT
+
+        HbGesture.SELECT_LONG -> HbAction.BACK
     }
 
     private fun buttonLabel(gesture: HbGesture): String = when (gesture) {
@@ -817,6 +855,7 @@ internal class HandlebarController(
         /** BluetoothProfile.AVRCP; not public in the SDK but stable in AOSP. */
         const val AVRCP_PROFILE = 6
         const val KEEP_ALIVE_MS = 4_000L
+        const val REPEAT_MS = 140L
         const val ENTER_MIN_GAP_MS = 150L
         const val REASSERT_SETTLE_MS = 1_500L
         const val REASSERT_GAP_MS = 500L

@@ -16,6 +16,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -128,6 +129,14 @@ class ControlActivity : Activity() {
                     rightMargin = dp(14)
                     topMargin = dp(14)
                 },
+            )
+            addView(
+                buildVirtualControls(),
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    dp(60),
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                ).apply { bottomMargin = dp(16) },
             )
         }
         setContentView(root)
@@ -308,6 +317,55 @@ class ControlActivity : Activity() {
             }
         }
         return false
+    }
+
+    private fun buildVirtualControls(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setBackgroundColor(Color.argb(170, 10, 14, 20))
+        }
+        fun add(label: String, action: HbAction) {
+            bar.addView(Button(this).apply {
+                text = label
+                textSize = 13f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.argb(210, 20, 28, 38))
+                minWidth = 0
+                minimumWidth = 0
+                setOnClickListener {
+                    sendVirtualAction(action, label)
+                }
+            }, LinearLayout.LayoutParams(dp(64), dp(46)).apply {
+                marginEnd = dp(8)
+            })
+        }
+        add("上", HbAction.DPAD_UP)
+        add("下", HbAction.DPAD_DOWN)
+        add("SET", HbAction.SELECT)
+        add("返回", HbAction.BACK)
+        return bar
+    }
+
+    private fun sendVirtualAction(action: HbAction, label: String) {
+        val command = HandlebarDispatch.commandOf(action)
+        val receiver = MiniRuntime.receiver
+        if (command == null || receiver == null) {
+            MiniState.log("[BTN] VIRTUAL $label dropped: receiver=${receiver != null} command=${command != null}")
+            return
+        }
+        MiniState.log(
+            "[BTN] VIRTUAL button=$label action=${action.id} " +
+                "kind=${command.kind} code=0x${command.code.toString(16)}",
+        )
+        when (command.kind) {
+            HandlebarDispatch.Command.Kind.HARD_KEY -> receiver.sendHardKey(command.code)
+            HandlebarDispatch.Command.Kind.VOICE ->
+                receiver.sendVoiceControl(command.code, HandlebarDispatch.VOICE_START_OPT)
+        }
+        MiniState.setCar("虚拟按键 · ${action.id}", Stage.OK)
     }
 
     private fun mapPoint(x: Float, y: Float, w: Int, h: Int): Pair<Int, Int>? =

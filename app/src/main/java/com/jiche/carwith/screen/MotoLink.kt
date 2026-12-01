@@ -32,6 +32,7 @@ class MotoLink(
     private val pipeline: MiniVideoPipeline,
     private val log: (String) -> Unit,
     private val onCarLifeSourceChanged: (CarlifeSourceResolution) -> Unit = {},
+    private val onBikeReady: () -> Unit = {},
 ) {
     private val running = java.util.concurrent.atomic.AtomicBoolean(false)
     private val clients = java.util.Collections.synchronizedList(ArrayList<Socket>())
@@ -462,6 +463,7 @@ class MotoLink(
             64 -> req(out, 65, null)
             96 -> req(out, 97, """{"state":0}""".toByteArray())
             112 -> {
+                onBikeReady()
                 pipeline.onBikeDataStart()
                 if (pipeline.isDirectActive) {
                     directWatchAt = SystemClock.elapsedRealtime()

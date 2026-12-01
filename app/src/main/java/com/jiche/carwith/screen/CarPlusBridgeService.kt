@@ -238,6 +238,9 @@ class CarPlusBridgeService : Service() {
                                 onCarLifeSourceChanged = {
                                     restartReceiverForSource(it, "bike reported canvas")
                                 },
+                                onBikeReady = {
+                                    handlebar?.onBikeLinkReady()
+                                },
                             ).also { it.start() }
                         }
                     }

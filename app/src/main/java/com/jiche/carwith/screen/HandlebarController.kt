@@ -15,10 +15,17 @@
 // then handed to onAction; the caller decides how to send it to the CarLife engine.
 package com.jiche.carwith.screen
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -129,13 +136,35 @@ internal class HandlebarController(
     private val pendingTaps = HashMap<HbGesture, Runnable>()
     private val held = HashMap<String, HeldState>()
     private var pinnedVolume: Int? = null
+    private var userVolume = -1
+    private var focusRequest: AudioFocusRequest? = null
+    private var silence: AudioTrack? = null
+    private var reasserted = false
+    private var lastEnterAt = 0L
+    private var lastEnterDropLogAt = 0L
     @Volatile private var keyEventCount = 0
     @Volatile private var volumeEventCount = 0
     @Volatile private var keepAliveTicks = 0
 
     private data class HeldState(var downAt: Long, var longFired: Boolean)
 
+    private val mediaAttrs by lazy {
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+    }
+
+    private val playbackActions = PlaybackState.ACTION_PLAY or
+        PlaybackState.ACTION_PAUSE or
+        PlaybackState.ACTION_PLAY_PAUSE or
+        PlaybackState.ACTION_SKIP_TO_NEXT or
+        PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+        PlaybackState.ACTION_FAST_FORWARD or
+        PlaybackState.ACTION_REWIND
+
     private val playbackState = PlaybackState.Builder()
+        .setActions(playbackActions)
         .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
         .build()
 
@@ -184,12 +213,12 @@ internal class HandlebarController(
 
         override fun onPlay() {
             log("[BTN] AVRCP transport onPlay")
-            detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
+            enterPress()
         }
 
         override fun onPause() {
             log("[BTN] AVRCP transport onPause")
-            detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
+            enterPress()
         }
     }
 
@@ -202,7 +231,6 @@ internal class HandlebarController(
             else -> "CHANGE_$change"
         }
         log("[BTN] audio focus → $name")
-        if (change == AudioManager.AUDIOFOCUS_GAIN) pinnedVolume = safeVolume()
     }
 
     private val keepAlive = object : Runnable {
@@ -232,7 +260,8 @@ internal class HandlebarController(
         // Banner FIRST so a startup crash still leaves its trace in the log.
         val enabledGestures = HbGesture.entries.joinToString { "${it.id}=${HbMap.get(context, it).id}" }
         log(
-            "[BTN] ===== handlebar controller START (v0.10.12) thread=${Thread.currentThread().name} =====",
+            "[BTN] ===== handlebar controller START (1.0.3 media-focus) " +
+                "thread=${Thread.currentThread().name} =====",
         )
         log(
             "[BTN] config enabled=${HbMap.isEnabled(context)} doubleTap=${HbMap.doubleTapMs(context)}ms " +
@@ -261,19 +290,13 @@ internal class HandlebarController(
                     MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
             )
             s.setCallback(callback)
-            s.setMetadata(
-                MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, Brand.CHINESE_NAME)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Handlebar")
-                    .build(),
-            )
+            s.setPlaybackToLocal(mediaAttrs)
             s.isActive = true
             s.setPlaybackState(playbackState)
             session = s
-            log("[BTN] MediaSession active (main thread) — ready for AVRCP keys")
-
-            requestFocus()
-            pinnedVolume = safeVolume()
+            log("[BTN] MediaSession created (main thread); taking media focus")
+            takeMediaFocus()
+            pinVolume()
             val observer = object : ContentObserver(handler) {
                 override fun onChange(selfChange: Boolean) = onVolumeChanged()
             }
@@ -331,20 +354,164 @@ internal class HandlebarController(
     fun stop() {
         if (!started) return
         started = false
+        reasserted = false
         handler.removeCallbacksAndMessages(null)
         pendingTaps.clear()
         held.clear()
         volumeObserver?.let { context.contentResolver.unregisterContentObserver(it) }
         volumeObserver = null
-        abandonFocus()
+        releaseMediaFocus()
+        unpinVolume()
         session?.isActive = false
         session?.release()
         session = null
         pinnedVolume = null
+        lastEnterAt = 0L
         log(
             "[BTN] ===== handlebar controller STOP: saw $keyEventCount AVRCP key events, " +
                 "$volumeEventCount volume events =====",
         )
+    }
+
+    /** Called by MotoLink when the bike has requested the first video frame. */
+    fun onBikeLinkReady() {
+        if (!started || reasserted) return
+        reasserted = true
+        log("[BTN] bike PXC link ready — scheduling media re-assert")
+        handler.postDelayed({
+            if (started) reassertMedia()
+        }, REASSERT_SETTLE_MS)
+    }
+
+    private fun reassertMedia() {
+        if (!started) return
+        log("[BTN] re-asserting media focus so the dash re-reads our AVRCP player")
+        releaseMediaFocus()
+        session?.isActive = false
+        handler.postDelayed({
+            if (!started) return@postDelayed
+            session?.isActive = true
+            takeMediaFocus()
+            pinVolume()
+            log("[BTN] media focus re-asserted")
+        }, REASSERT_GAP_MS)
+    }
+
+    private fun takeMediaFocus() {
+        if (!started) return
+        try {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(mediaAttrs)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+            focusRequest = req
+            val granted = audio?.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            log("[BTN] audio focus GAIN granted=$granted")
+        } catch (error: Exception) {
+            log("[BTN] audio focus failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+        startSilence()
+        publishMetadata()
+        postMediaNotification()
+        session?.isActive = true
+        session?.setPlaybackState(playbackState)
+    }
+
+    private fun releaseMediaFocus() {
+        cancelMediaNotification()
+        stopSilence()
+        try {
+            focusRequest?.let { audio?.abandonAudioFocusRequest(it) }
+        } catch (error: Exception) {
+            log("[BTN] abandon focus failed: ${error.javaClass.simpleName}")
+        }
+        focusRequest = null
+        log("[BTN] media focus released")
+    }
+
+    /** A looping silent track makes Android treat this session as actually playing. */
+    private fun startSilence() {
+        if (silence != null) return
+        try {
+            val rate = 8_000
+            val frames = rate
+            val zeros = ShortArray(frames)
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(mediaAttrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(frames * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(zeros, 0, zeros.size)
+            track.setLoopPoints(0, frames, -1)
+            track.setVolume(0f)
+            track.play()
+            silence = track
+            log("[BTN] silent media track started")
+        } catch (error: Exception) {
+            log("[BTN] silent track failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
+
+    private fun stopSilence() {
+        try {
+            silence?.pause()
+            silence?.flush()
+            silence?.release()
+        } catch (_: Exception) {
+        }
+        silence = null
+    }
+
+    private fun publishMetadata() {
+        session?.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, "${Brand.CHINESE_NAME} · 车把控制")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "AVRCP handlebar")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, Brand.LATIN_NAME)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 3_600_000L)
+                .build(),
+        )
+    }
+
+    private fun postMediaNotification() {
+        val active = session ?: return
+        try {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    MEDIA_CHANNEL,
+                    "${Brand.CHINESE_NAME} 车把控制",
+                    NotificationManager.IMPORTANCE_LOW,
+                ),
+            )
+            val notification = Notification.Builder(context, MEDIA_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("${Brand.CHINESE_NAME} · 车把控制")
+                .setContentText("车把按键已接管，音乐可能暂停")
+                .setStyle(Notification.MediaStyle().setMediaSession(active.sessionToken))
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .build()
+            manager.notify(MEDIA_NOTIFICATION_ID, notification)
+            log("[BTN] media notification posted")
+        } catch (error: Exception) {
+            log("[BTN] media notification failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
+
+    private fun cancelMediaNotification() {
+        try {
+            context.getSystemService(NotificationManager::class.java)
+                .cancel(MEDIA_NOTIFICATION_ID)
+        } catch (_: Exception) {
+        }
     }
 
     private fun activateSession() {
@@ -390,22 +557,49 @@ internal class HandlebarController(
 
     private fun onVolumeChanged() {
         val now = safeVolume() ?: return
-        val pinned = pinnedVolume
-        pinnedVolume = now
-        if (pinned == null || now == pinned) return
+        val pinned = pinnedVolume ?: return
+        if (now == pinned) return
         volumeEventCount++
         val jump = now - pinned
+        val magnitude = kotlin.math.abs(jump)
+        val maxVolume = runCatching {
+            audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 25
+        }.getOrDefault(25)
         val up = jump > 0
         val single = if (up) HbGesture.NAV_BACK else HbGesture.NAV_FWD
         val double = if (up) HbGesture.NAV_BACK_2 else HbGesture.NAV_FWD_2
-        // A single big jump means the dash merged a double press into one write.
-        val magnitude = kotlin.math.abs(jump)
-        val forceDouble = magnitude >= DOUBLE_TAP_STEPS
+        val forceDouble = magnitude >= doubleTapSteps(maxVolume)
+
+        // Put the stream back before doing UI work; otherwise the next press is measured
+        // from a moving baseline or has no headroom at volume 0/max.
+        repinVolume()
+        if (magnitude > maxGestureSteps(maxVolume)) {
+            log(
+                "[BTN] AVRCP VOLUME ignored: ${if (up) "+" else "-"}$magnitude " +
+                    "($pinned→$now, max=$maxVolume) — too large for a handlebar press",
+            )
+            return
+        }
         log(
             "[BTN] AVRCP VOLUME: ${if (up) "+" else ""}$jump (pinned=$pinned now=$now) " +
-                "→ ${if (up) "back" else "forward"} forceDouble=$forceDouble (threshold=$DOUBLE_TAP_STEPS)",
+                "→ ${if (up) "back" else "forward"} forceDouble=$forceDouble " +
+                "(doubleThreshold=${doubleTapSteps(maxVolume)}, max=$maxVolume)",
         )
         detectTap(single, double, forceDouble)
+    }
+
+    private fun enterPress() {
+        val now = SystemClock.elapsedRealtime()
+        val gap = now - lastEnterAt
+        if (gap in 0 until ENTER_MIN_GAP_MS) {
+            if (now - lastEnterDropLogAt > 2_000L) {
+                lastEnterDropLogAt = now
+                log("[BTN] play/pause ${gap}ms after last one — feedback loop dropped")
+            }
+            return
+        }
+        lastEnterAt = now
+        detectTap(HbGesture.SELECT, HbGesture.SELECT_2)
     }
 
     private fun detectTap(single: HbGesture, double: HbGesture, forceDouble: Boolean = false) {
@@ -489,24 +683,46 @@ internal class HandlebarController(
         audio?.getStreamVolume(AudioManager.STREAM_MUSIC)
     }.getOrNull()
 
-    @Suppress("DEPRECATION")
-    private fun requestFocus() {
+    private fun pinVolume() {
         val am = audio ?: return
-        val result = am.requestAudioFocus(
-            focusListener,
-            AudioManager.STREAM_MUSIC,
-            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
-        )
-        log("[BTN] audio focus request result=$result")
+        val max = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+            .getOrDefault(25)
+        if (userVolume < 0) userVolume = safeVolume() ?: (max / 2)
+        val target = (max / 2).coerceIn(1, (max - 1).coerceAtLeast(1))
+        pinnedVolume = target
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+        log("[BTN] volume pinned at $target/$max (user=$userVolume)")
     }
 
-    @Suppress("DEPRECATION")
-    private fun abandonFocus() {
-        audio?.abandonAudioFocus(focusListener)
+    private fun repinVolume() {
+        val am = audio ?: return
+        val pin = pinnedVolume ?: return
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, pin, 0) }
+    }
+
+    private fun unpinVolume() {
+        val am = audio ?: return
+        val restore = userVolume
+        pinnedVolume = null
+        userVolume = -1
+        if (restore >= 0) {
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, restore, 0) }
+            log("[BTN] volume restored to $restore")
+        }
     }
 
     private companion object {
-        const val DOUBLE_TAP_STEPS = 3
         const val KEEP_ALIVE_MS = 4_000L
+        const val ENTER_MIN_GAP_MS = 150L
+        const val REASSERT_SETTLE_MS = 1_500L
+        const val REASSERT_GAP_MS = 500L
+        const val MEDIA_CHANNEL = "moto_handlebar_media"
+        const val MEDIA_NOTIFICATION_ID = 7
+
+        fun doubleTapSteps(maxVolume: Int): Int =
+            kotlin.math.max(2, kotlin.math.ceil(maxVolume * 0.12).toInt())
+
+        fun maxGestureSteps(maxVolume: Int): Int =
+            kotlin.math.max(4, kotlin.math.ceil(maxVolume * 0.28).toInt())
     }
 }

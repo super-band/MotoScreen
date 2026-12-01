@@ -128,9 +128,10 @@ class MiniActivity : ComponentActivity() {
                 if (result[Manifest.permission.BLUETOOTH_CONNECT] == false) {
                     AudioVolumeStore.setOutputRoute(this, AudioOutputRoute.PHONE)
                     renderAudioRouteButtons()
+                    MiniState.log("[BTN] BLUETOOTH_CONNECT denied by user — handlebar keys unavailable")
                     Toast.makeText(
                         this,
-                        "蓝牙未授权，已继续使用手机音频",
+                        "蓝牙未授权，车把按键不可用；已继续使用手机音频",
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -1219,6 +1220,30 @@ class MiniActivity : ComponentActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         tools.addView(displayProfileSummary)
+        tools.addView(Switch(this).apply {
+            text = "启用车把按键捕获"
+            setTextColor(color(R.color.text_heading))
+            textSize = 14f
+            minHeight = dp(48)
+            isChecked = HbMap.isEnabled(this@MiniActivity)
+            setOnCheckedChangeListener { _, checked ->
+                HbMap.setEnabled(this@MiniActivity, checked)
+                if (MiniState.serviceActive) {
+                    Toast.makeText(
+                        this@MiniActivity,
+                        "已保存，重新连接后生效",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                MiniState.log("[BTN] capture enabled=$checked")
+            }
+        })
+        tools.addView(secondaryButton("车把按键映射") {
+            showHandlebarMappingDialog()
+        }, linearParams(height = 48, bottom = 5))
+        tools.addView(bodyText(
+            "需要手机与车机蓝牙配对。默认：返回/前进、选择、长按主页；可在这里改映射。",
+        ))
         tools.addView(secondaryButton("CarLife 源分辨率请求") {
             showCarlifeSourceDialog()
         }, linearParams(height = 48, bottom = 5))
@@ -1364,7 +1389,8 @@ class MiniActivity : ComponentActivity() {
             needed += Manifest.permission.POST_NOTIFICATIONS
         }
         if (Build.VERSION.SDK_INT >= 31 &&
-            AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH &&
+            (AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH ||
+                HbMap.isEnabled(this)) &&
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) {
             needed += Manifest.permission.BLUETOOTH_CONNECT
@@ -1408,7 +1434,8 @@ class MiniActivity : ComponentActivity() {
         val prefs = getSharedPreferences(APP_PREFS, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_INITIAL_PERMISSIONS_SHOWN, false)) return false
         val includeBluetooth =
-            AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH
+            AudioVolumeStore.current.outputRoute == AudioOutputRoute.BIKE_BLUETOOTH ||
+                HbMap.isEnabled(this)
         val missing = SystemLinks.missingRuntimePermissions(
             this,
             includeBluetooth = includeBluetooth,
@@ -1422,10 +1449,10 @@ class MiniActivity : ComponentActivity() {
             .setMessage(
                 "${Brand.CHINESE_NAME}需要以下权限：\n\n" +
                     "• 附近 Wi‑Fi：连接仪表 MotoPlay 热点\n" +
-                    "• 蓝牙：选择车机 A2DP 声音时再授权\n" +
-                    "• 通知：显示投送前台状态\n" +
+                    "• 蓝牙：车把按键 AVRCP 和车机 A2DP 声音\n" +
+                    "• 通知：显示投送与车把控制状态\n" +
                     "• 相机：扫描仪表配对二维码\n\n" +
-                    "拒绝 Wi‑Fi 将无法完成投送；蓝牙和相机可以稍后授权。",
+                    "拒绝 Wi‑Fi 将无法完成投送；蓝牙未授权时车把按键不可用。",
             )
             .setNegativeButton("稍后") { _, _ ->
                 prefs.edit().putBoolean(KEY_INITIAL_PERMISSIONS_SHOWN, true).apply()
@@ -1845,6 +1872,73 @@ class MiniActivity : ComponentActivity() {
                 append(" · 跟随 ${it.first}×${it.second}")
             }
         }
+    }
+
+    private fun showHandlebarMappingDialog() {
+        val gestures = HbGesture.entries
+        val labels = gestures.map {
+            "${hbGestureLabel(it)}：${hbActionLabel(HbMap.get(this, it))}"
+        }.toTypedArray()
+        CarDialogs.builder(this)
+            .setTitle("车把按键映射")
+            .setItems(labels) { _, which ->
+                showHandlebarActionPicker(gestures[which])
+            }
+            .setNeutralButton("恢复默认") { _, _ ->
+                HbMap.reset(this)
+                MiniState.log("[BTN] mapping reset to defaults")
+                showHandlebarMappingDialog()
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun showHandlebarActionPicker(gesture: HbGesture) {
+        val actions = HbAction.entries
+        val labels = actions.map { hbActionLabel(it) }.toTypedArray()
+        val selected = actions.indexOf(HbMap.get(this, gesture)).coerceAtLeast(0)
+        CarDialogs.builder(this)
+            .setTitle(hbGestureLabel(gesture))
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                val action = actions[which]
+                HbMap.set(this, gesture, action)
+                MiniState.log("[BTN] mapping ${gesture.id} -> ${action.id}")
+                dialog.dismiss()
+                showHandlebarMappingDialog()
+            }
+            .setNegativeButton("返回") { dialog, _ ->
+                dialog.dismiss()
+                showHandlebarMappingDialog()
+            }
+            .show()
+    }
+
+    private fun hbGestureLabel(gesture: HbGesture): String = when (gesture) {
+        HbGesture.NAV_BACK -> "返回键 单击"
+        HbGesture.NAV_BACK_2 -> "返回键 双击"
+        HbGesture.NAV_BACK_LONG -> "返回键 长按"
+        HbGesture.NAV_FWD -> "前进键 单击"
+        HbGesture.NAV_FWD_2 -> "前进键 双击"
+        HbGesture.NAV_FWD_LONG -> "前进键 长按"
+        HbGesture.SELECT -> "选择键 单击"
+        HbGesture.SELECT_2 -> "选择键 双击"
+        HbGesture.SELECT_LONG -> "选择键 长按"
+    }
+
+    private fun hbActionLabel(action: HbAction): String = when (action) {
+        HbAction.NONE -> "不执行"
+        HbAction.KNOB_BACK -> "上一项"
+        HbAction.KNOB_FORWARD -> "下一项"
+        HbAction.SELECT -> "确认"
+        HbAction.BACK -> "返回"
+        HbAction.HOME -> "主页"
+        HbAction.ASSISTANT -> "语音助手"
+        HbAction.DPAD_UP -> "方向 上"
+        HbAction.DPAD_DOWN -> "方向 下"
+        HbAction.DPAD_LEFT -> "方向 左"
+        HbAction.DPAD_RIGHT -> "方向 右"
+        HbAction.PLAY -> "播放"
+        HbAction.PAUSE -> "暂停"
     }
 
     private fun showCarlifeSourceDialog() {

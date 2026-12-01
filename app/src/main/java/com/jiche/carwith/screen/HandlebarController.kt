@@ -140,6 +140,7 @@ internal class HandlebarController(
     private var userVolume = -1
     private var focusRequest: AudioFocusRequest? = null
     private var silence: AudioTrack? = null
+    private var silenceDeviceId = -1
     private var reasserted = false
     private var lastEnterAt = 0L
     private var lastEnterDropLogAt = 0L
@@ -238,6 +239,7 @@ internal class HandlebarController(
         override fun run() {
             if (!started) return
             activateSession()
+            routeSilenceToBike()
             keepAliveTicks++
             // Heartbeat every ~30s: proves capture is armed even when no key arrives,
             // so "no AVRCP KEY lines" is distinguishable from "capture never started".
@@ -245,7 +247,7 @@ internal class HandlebarController(
                 log(
                     "[BTN] heartbeat #$keepAliveTicks: sessionActive=${session?.isActive} " +
                         "keyEvents=$keyEventCount volumeEvents=$volumeEventCount " +
-                        "bt=${bluetoothProfileSummary()} " +
+                        "bt=${bluetoothProfileSummary()} avrcp=${profileStateName(AVRCP_PROFILE)} " +
                         "(${if (keyEventCount + volumeEventCount == 0) "still waiting for AVRCP input — check Bluetooth pairing" else "receiving input"})",
                 )
             }
@@ -341,8 +343,11 @@ internal class HandlebarController(
             }
         }.getOrElse { "[BTN] bluetooth: state unavailable (${it.message})" }
         log(line)
-        log("[BTN] bluetooth profiles: A2DP=${profileStateName(BluetoothProfile.A2DP)} " +
-            "HFP=${profileStateName(BluetoothProfile.HEADSET)}")
+        log(
+            "[BTN] bluetooth profiles: A2DP=${profileStateName(BluetoothProfile.A2DP)} " +
+                "HFP=${profileStateName(BluetoothProfile.HEADSET)} " +
+                "AVRCP=${profileStateName(AVRCP_PROFILE)}",
+        )
         if (!isAnyAudioProfileConnected()) {
             log(
                 "[BTN] WARNING: A2DP/HFP not connected — handlebar AVRCP will not reach the phone. " +
@@ -441,10 +446,34 @@ internal class HandlebarController(
             log("[BTN] audio focus failed: ${error.javaClass.simpleName}: ${error.message}")
         }
         startSilence()
+        routeSilenceToBike()
         publishMetadata()
         postMediaNotification()
         session?.isActive = true
         session?.setPlaybackState(playbackState)
+    }
+
+    /**
+     * A2DP may connect after the silent track was created. Route the silent
+     * stream to the bike so its AVRCP player sees an active media stream.
+     * The real CarLife PCM is still pinned to the phone speaker separately.
+     */
+    private fun routeSilenceToBike() {
+        val track = silence ?: return
+        val outputs = audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return
+        val bike = outputs.firstOrNull {
+            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP &&
+                (it.productName?.toString().orEmpty().contains("CFMOTO", true) ||
+                    it.productName?.toString().orEmpty().contains("CarBT", true) ||
+                    it.productName?.toString().orEmpty().contains("Car Multimedia", true))
+        } ?: return
+        if (silenceDeviceId == bike.id) return
+        if (track.setPreferredDevice(bike)) {
+            silenceDeviceId = bike.id
+            log("[BTN] silent track routed to bike A2DP (${bike.productName})")
+        } else {
+            log("[BTN] silent track A2DP route rejected (${bike.productName})")
+        }
     }
 
     private fun releaseMediaFocus() {
@@ -497,6 +526,7 @@ internal class HandlebarController(
         } catch (_: Exception) {
         }
         silence = null
+        silenceDeviceId = -1
     }
 
     private fun publishMetadata() {
@@ -780,6 +810,8 @@ internal class HandlebarController(
     }
 
     private companion object {
+        /** BluetoothProfile.AVRCP; not public in the SDK but stable in AOSP. */
+        const val AVRCP_PROFILE = 6
         const val KEEP_ALIVE_MS = 4_000L
         const val ENTER_MIN_GAP_MS = 150L
         const val REASSERT_SETTLE_MS = 1_500L

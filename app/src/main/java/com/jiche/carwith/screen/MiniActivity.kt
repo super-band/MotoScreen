@@ -587,6 +587,33 @@ class MiniActivity : ComponentActivity() {
         root.addView(fullscreenButton, linearParams(height = 50, bottom = 14))
         root.addView(hero, linearParams(bottom = 14))
 
+        val handlebarCard = card()
+        handlebarCard.addView(sectionLabel("手把按键"))
+        handlebarCard.addView(Switch(this).apply {
+            text = "启用车把按键捕获"
+            setTextColor(color(R.color.text_heading))
+            textSize = 14f
+            minHeight = dp(48)
+            isChecked = HbMap.isEnabled(this@MiniActivity)
+            setOnCheckedChangeListener { _, checked ->
+                HbMap.setEnabled(this@MiniActivity, checked)
+                if (MiniState.serviceActive) {
+                    Toast.makeText(
+                        this@MiniActivity,
+                        "已保存，重新连接后生效",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                MiniState.log("[BTN] capture enabled=$checked")
+            }
+        })
+        handlebarCard.addView(bodyText(
+            "启用后自动连接车机 A2DP 接收手把按键，App 声音仍走手机扬声器。\n" +
+                "上/下短按移动焦点，长按连续移动；SET 短按确认，长按返回。\n" +
+                "全屏控制页底部有「上 / 下 / SET / 返回」虚拟键，可先点屏幕测试。",
+        ))
+        root.addView(handlebarCard, linearParams(bottom = 14))
+
         val connection = card()
         connection.addView(sectionLabel("连接"))
         directExperimentSwitch = Switch(this).apply {
@@ -1237,28 +1264,6 @@ class MiniActivity : ComponentActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         tools.addView(displayProfileSummary)
-        tools.addView(Switch(this).apply {
-            text = "启用车把按键捕获"
-            setTextColor(color(R.color.text_heading))
-            textSize = 14f
-            minHeight = dp(48)
-            isChecked = HbMap.isEnabled(this@MiniActivity)
-            setOnCheckedChangeListener { _, checked ->
-                HbMap.setEnabled(this@MiniActivity, checked)
-                if (MiniState.serviceActive) {
-                    Toast.makeText(
-                        this@MiniActivity,
-                        "已保存，重新连接后生效",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-                MiniState.log("[BTN] capture enabled=$checked")
-            }
-        })
-        tools.addView(bodyText(
-            "启用后会自动连接车机 A2DP 以接收手把 AVRCP；App 声音仍走手机扬声器。\n" +
-                "固定映射：上 → 方向上，下 → 方向下，SET → 确认。",
-        ))
         tools.addView(secondaryButton("CarLife 源分辨率请求") {
             showCarlifeSourceDialog()
         }, linearParams(height = 48, bottom = 5))

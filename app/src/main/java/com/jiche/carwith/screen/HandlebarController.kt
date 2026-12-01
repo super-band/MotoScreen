@@ -388,12 +388,15 @@ internal class HandlebarController(
 
     private fun logInputDevices(reason: String) {
         val manager = inputManager ?: return
-        val devices = manager.inputDeviceIds.mapNotNull { runCatching { manager.getInputDevice(it) }.getOrNull() }
+        val devices = ArrayList<android.view.InputDevice>()
+        for (id in manager.getInputDeviceIds()) {
+            runCatching { manager.getInputDevice(id) }.getOrNull()?.let { devices.add(it) }
+        }
         if (devices.isEmpty()) {
             log("[BTN] input devices ($reason): none")
             return
         }
-        devices.forEach { device ->
+        for (device in devices) {
             log(
                 "[BTN] input device ($reason) id=${device.id} name=${device.name} " +
                     "sources=0x${device.sources.toString(16)} keyboardType=${device.keyboardType} " +

@@ -260,16 +260,15 @@ internal class HandlebarController(
         volumeEventCount = 0
         keepAliveTicks = 0
         // Banner FIRST so a startup crash still leaves its trace in the log.
-        val enabledGestures = HbGesture.entries.joinToString { "${it.id}=${HbMap.get(context, it).id}" }
         log(
-            "[BTN] ===== handlebar controller START (1.0.3 media-focus) " +
+            "[BTN] ===== handlebar controller START (1.0.6 direct-map) " +
                 "thread=${Thread.currentThread().name} =====",
         )
         log(
             "[BTN] config enabled=${HbMap.isEnabled(context)} doubleTap=${HbMap.doubleTapMs(context)}ms " +
                 "longPress=${HbMap.longPressMs(context)}ms holds=${HbMap.holdsEnabled(context)}",
         )
-        log("[BTN] map: $enabledGestures")
+        log("[BTN] map: fixed UP→up, DOWN→down, SET→select (legacy mapping ignored)")
         logBluetoothState()
         log(
             "[BTN] REQUIREMENT: phone must be Bluetooth-paired to bike (AVRCP). " +
@@ -352,6 +351,7 @@ internal class HandlebarController(
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     private fun profileStateName(profile: Int): String = runCatching {
         val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
             ?: return "no-adapter"
@@ -612,7 +612,7 @@ internal class HandlebarController(
         }
         log(
             "[BTN] AVRCP VOLUME: ${if (up) "+" else ""}$jump (pinned=$pinned now=$now) " +
-                "→ ${if (up) "back" else "forward"} forceDouble=$forceDouble " +
+                "→ ${if (up) "UP" else "DOWN"} forceDouble=$forceDouble " +
                 "(doubleThreshold=${doubleTapSteps(maxVolume)}, max=$maxVolume)",
         )
         detectTap(single, double, forceDouble)
@@ -654,9 +654,47 @@ internal class HandlebarController(
     }
 
     private fun emit(gesture: HbGesture) {
-        val action = HbMap.get(context, gesture)
-        log("[BTN] EMIT gesture=${gesture.id} → action=${action.id}")
+        val action = directActionOf(gesture)
+        log(
+            "[BTN] CLICK button=${buttonLabel(gesture)} gesture=${gesture.id} " +
+                "→ action=${action.id}",
+        )
         onAction(action)
+    }
+
+    /** Fixed physical mapping: up -> D-pad up, down -> D-pad down, SET -> select. */
+    private fun directActionOf(gesture: HbGesture): HbAction = when (gesture) {
+        HbGesture.NAV_BACK,
+        HbGesture.NAV_BACK_2,
+        HbGesture.NAV_BACK_LONG,
+        -> HbAction.DPAD_UP
+
+        HbGesture.NAV_FWD,
+        HbGesture.NAV_FWD_2,
+        HbGesture.NAV_FWD_LONG,
+        -> HbAction.DPAD_DOWN
+
+        HbGesture.SELECT,
+        HbGesture.SELECT_2,
+        HbGesture.SELECT_LONG,
+        -> HbAction.SELECT
+    }
+
+    private fun buttonLabel(gesture: HbGesture): String = when (gesture) {
+        HbGesture.NAV_BACK,
+        HbGesture.NAV_BACK_2,
+        HbGesture.NAV_BACK_LONG,
+        -> "UP"
+
+        HbGesture.NAV_FWD,
+        HbGesture.NAV_FWD_2,
+        HbGesture.NAV_FWD_LONG,
+        -> "DOWN"
+
+        HbGesture.SELECT,
+        HbGesture.SELECT_2,
+        HbGesture.SELECT_LONG,
+        -> "SET"
     }
 
     private fun channelOf(keyCode: Int): String? = when (keyCode) {

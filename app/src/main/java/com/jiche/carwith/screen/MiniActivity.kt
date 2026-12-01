@@ -1238,12 +1238,9 @@ class MiniActivity : ComponentActivity() {
                 MiniState.log("[BTN] capture enabled=$checked")
             }
         })
-        tools.addView(secondaryButton("车把按键映射") {
-            showHandlebarMappingDialog()
-        }, linearParams(height = 48, bottom = 5))
         tools.addView(bodyText(
             "启用后会自动连接车机 A2DP 以接收手把 AVRCP；App 声音仍走手机扬声器。\n" +
-                "默认：返回/前进、选择、长按主页；可在这里改映射。",
+                "固定映射：上 → 方向上，下 → 方向下，SET → 确认。",
         ))
         tools.addView(secondaryButton("CarLife 源分辨率请求") {
             showCarlifeSourceDialog()
@@ -1873,73 +1870,6 @@ class MiniActivity : ComponentActivity() {
                 append(" · 跟随 ${it.first}×${it.second}")
             }
         }
-    }
-
-    private fun showHandlebarMappingDialog() {
-        val gestures = HbGesture.entries
-        val labels = gestures.map {
-            "${hbGestureLabel(it)}：${hbActionLabel(HbMap.get(this, it))}"
-        }.toTypedArray()
-        CarDialogs.builder(this)
-            .setTitle("车把按键映射")
-            .setItems(labels) { _, which ->
-                showHandlebarActionPicker(gestures[which])
-            }
-            .setNeutralButton("恢复默认") { _, _ ->
-                HbMap.reset(this)
-                MiniState.log("[BTN] mapping reset to defaults")
-                showHandlebarMappingDialog()
-            }
-            .setNegativeButton("关闭", null)
-            .show()
-    }
-
-    private fun showHandlebarActionPicker(gesture: HbGesture) {
-        val actions = HbAction.entries
-        val labels = actions.map { hbActionLabel(it) }.toTypedArray()
-        val selected = actions.indexOf(HbMap.get(this, gesture)).coerceAtLeast(0)
-        CarDialogs.builder(this)
-            .setTitle(hbGestureLabel(gesture))
-            .setSingleChoiceItems(labels, selected) { dialog, which ->
-                val action = actions[which]
-                HbMap.set(this, gesture, action)
-                MiniState.log("[BTN] mapping ${gesture.id} -> ${action.id}")
-                dialog.dismiss()
-                showHandlebarMappingDialog()
-            }
-            .setNegativeButton("返回") { dialog, _ ->
-                dialog.dismiss()
-                showHandlebarMappingDialog()
-            }
-            .show()
-    }
-
-    private fun hbGestureLabel(gesture: HbGesture): String = when (gesture) {
-        HbGesture.NAV_BACK -> "返回键 单击"
-        HbGesture.NAV_BACK_2 -> "返回键 双击"
-        HbGesture.NAV_BACK_LONG -> "返回键 长按"
-        HbGesture.NAV_FWD -> "前进键 单击"
-        HbGesture.NAV_FWD_2 -> "前进键 双击"
-        HbGesture.NAV_FWD_LONG -> "前进键 长按"
-        HbGesture.SELECT -> "选择键 单击"
-        HbGesture.SELECT_2 -> "选择键 双击"
-        HbGesture.SELECT_LONG -> "选择键 长按"
-    }
-
-    private fun hbActionLabel(action: HbAction): String = when (action) {
-        HbAction.NONE -> "不执行"
-        HbAction.KNOB_BACK -> "上一项"
-        HbAction.KNOB_FORWARD -> "下一项"
-        HbAction.SELECT -> "确认"
-        HbAction.BACK -> "返回"
-        HbAction.HOME -> "主页"
-        HbAction.ASSISTANT -> "语音助手"
-        HbAction.DPAD_UP -> "方向 上"
-        HbAction.DPAD_DOWN -> "方向 下"
-        HbAction.DPAD_LEFT -> "方向 左"
-        HbAction.DPAD_RIGHT -> "方向 右"
-        HbAction.PLAY -> "播放"
-        HbAction.PAUSE -> "暂停"
     }
 
     private fun showCarlifeSourceDialog() {

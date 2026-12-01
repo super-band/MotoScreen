@@ -102,6 +102,11 @@ class CarPlusBridgeService : Service() {
         localCarLife = sourceOnly && intent?.getBooleanExtra(EXTRA_LOCAL_CARLIFE, false) == true
         MiniState.localOnly = sourceOnly
         MiniState.localCarLife = localCarLife
+        if (!sourceOnly) {
+            // Start the A2DP/AVRCP link as soon as the user connects a saved vehicle
+            // or finishes QR pairing, not after the video pipeline is ready.
+            ensureBluetoothKeeperStarted()
+        }
         if (sourceOnly) {
             val localScreen = LocalCarLifeDisplay.sourceForScreen(
                 resources.displayMetrics.widthPixels,
@@ -145,6 +150,16 @@ class CarPlusBridgeService : Service() {
         )
     }
 
+    private fun ensureBluetoothKeeperStarted() {
+        if (sourceOnly || bluetoothKeeper != null) return
+        bluetoothKeeper = BluetoothA2dpKeeper(
+            applicationContext,
+            MiniState::log,
+            allowHandlebarLink = true,
+        ).also { it.start() }
+        MiniState.log("[BT] keeper started at vehicle connection request")
+    }
+
     private fun startBridge() {
         if (MiniState.running) return
         MiniState.running = true
@@ -166,11 +181,7 @@ class CarPlusBridgeService : Service() {
         pipeline = pipe
         MiniRuntime.pipeline = pipe
         audioPlayer = MotoAudioPlayer(applicationContext, MiniState::log)
-        bluetoothKeeper = BluetoothA2dpKeeper(
-            applicationContext,
-            MiniState::log,
-            allowHandlebarLink = !sourceOnly,
-        ).also { it.start() }
+        ensureBluetoothKeeperStarted()
         val input = pipe.decoderInputSurface
         if (input == null) {
             MiniState.update("视频合成器启动失败")

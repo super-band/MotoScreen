@@ -22,6 +22,7 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
+import android.hardware.input.InputManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -141,6 +142,12 @@ internal class HandlebarController(
     private var focusRequest: AudioFocusRequest? = null
     private var silence: AudioTrack? = null
     private var silenceDeviceId = -1
+    private val inputManager by lazy { context.getSystemService(InputManager::class.java) }
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = logInputDevices("added")
+        override fun onInputDeviceRemoved(deviceId: Int) = logInputDevices("removed")
+        override fun onInputDeviceChanged(deviceId: Int) = logInputDevices("changed")
+    }
     private var reasserted = false
     private var lastEnterAt = 0L
     private var lastEnterDropLogAt = 0L
@@ -272,6 +279,8 @@ internal class HandlebarController(
         )
         log("[BTN] map: fixed UP→up, DOWN→down, SET→select (legacy mapping ignored)")
         logBluetoothState()
+        inputManager?.registerInputDeviceListener(inputListener, handler)
+        logInputDevices("start")
         log(
             "[BTN] REQUIREMENT: phone must be Bluetooth-paired to bike (AVRCP). " +
                 "Buttons travel over Bluetooth, NOT the PXC/WiFi video link. " +
@@ -377,6 +386,22 @@ internal class HandlebarController(
         "A2DP=${profileStateName(BluetoothProfile.A2DP)}," +
             "HFP=${profileStateName(BluetoothProfile.HEADSET)}"
 
+    private fun logInputDevices(reason: String) {
+        val manager = inputManager ?: return
+        val devices = manager.inputDeviceIds.mapNotNull { runCatching { manager.getInputDevice(it) }.getOrNull() }
+        if (devices.isEmpty()) {
+            log("[BTN] input devices ($reason): none")
+            return
+        }
+        devices.forEach { device ->
+            log(
+                "[BTN] input device ($reason) id=${device.id} name=${device.name} " +
+                    "sources=0x${device.sources.toString(16)} keyboardType=${device.keyboardType} " +
+                    "vendor=${device.vendorId} product=${device.productId}",
+            )
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun hasBluetoothConnectPermission(): Boolean =
         if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -391,6 +416,7 @@ internal class HandlebarController(
         started = false
         reasserted = false
         handler.removeCallbacksAndMessages(null)
+        inputManager?.unregisterInputDeviceListener(inputListener)
         pendingTaps.clear()
         held.clear()
         volumeObserver?.let { context.contentResolver.unregisterContentObserver(it) }

@@ -16,6 +16,7 @@ import android.os.Looper
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
@@ -187,6 +188,17 @@ class MiniActivity : ComponentActivity() {
         if (consumeReconnectRequest(intent)) {
             window.decorView.post { reconnectBridge() }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+            MiniState.log(
+                "[BTN] ACTIVITY KEY code=${event.keyCode} action=" +
+                    "${if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"} " +
+                    "repeat=${event.repeatCount} device=${event.deviceId} source=0x${event.source.toString(16)}",
+            )
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

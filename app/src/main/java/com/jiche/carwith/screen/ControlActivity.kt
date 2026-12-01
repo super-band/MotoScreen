@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.graphics.SurfaceTexture
 import android.view.Surface
@@ -132,6 +133,17 @@ class ControlActivity : Activity() {
         setContentView(root)
         hideSystemUi()
         renderFps()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+            MiniState.log(
+                "[BTN] ACTIVITY KEY code=${event.keyCode} action=" +
+                    "${if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"} " +
+                    "repeat=${event.repeatCount} device=${event.deviceId} source=0x${event.source.toString(16)}",
+            )
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

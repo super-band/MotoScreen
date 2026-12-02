@@ -1273,6 +1273,19 @@ class MiniActivity : ComponentActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         tools.addView(carlifeSourceSummary)
+        tools.addView(Switch(this).apply {
+            text = "全屏显示虚拟按键"
+            setTextColor(color(R.color.text_heading))
+            textSize = 14f
+            minHeight = dp(48)
+            isChecked = VirtualControlsStore.isEnabled(this@MiniActivity)
+            setOnCheckedChangeListener { _, checked ->
+                VirtualControlsStore.setEnabled(this@MiniActivity, checked)
+            }
+        })
+        tools.addView(bodyText(
+            "关闭后全屏控制页只显示画面；需要测试手把时再打开。",
+        ))
         tools.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(secondaryButton("手动 Wi-Fi") { showManualPairing() }, weighted())

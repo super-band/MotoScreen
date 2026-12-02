@@ -130,14 +130,16 @@ class ControlActivity : Activity() {
                     topMargin = dp(14)
                 },
             )
-            addView(
-                buildVirtualControls(),
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    dp(60),
-                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-                ).apply { bottomMargin = dp(16) },
-            )
+            if (VirtualControlsStore.isEnabled(this@ControlActivity)) {
+                addView(
+                    buildVirtualControls(),
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        dp(60),
+                        Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                    ).apply { bottomMargin = dp(16) },
+                )
+            }
         }
         setContentView(root)
         hideSystemUi()

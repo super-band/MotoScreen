@@ -564,7 +564,7 @@ internal class HandlebarController(
     private fun publishMetadata() {
         session?.setMetadata(
             MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "${Brand.CHINESE_NAME} · 车把控制")
+                .putString(MediaMetadata.METADATA_KEY_TITLE, "投")
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "AVRCP handlebar")
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, Brand.LATIN_NAME)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, 3_600_000L)

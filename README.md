@@ -2,7 +2,7 @@
 
 把手机上的 CarLife 画面投送到 **CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 应用。
 
-当前正式版：**1.0.16**
+当前正式版：**1.0.17**
 
 - 包名：`com.jiche.carwith.screen`
 - 作者：super-band
@@ -111,7 +111,7 @@ HyperOS 建议把本应用的省电策略设为「无限制」，并允许自启
 - `MotoScreen-<版本>-release.apk`：正式签名包，可直接覆盖安装
 - `MotoScreen-<版本>-debug.apk`：调试包，仅用于开发
 
-应用内「关于 → 检查更新」也会读取 GitHub 最新 Release。
+应用内「关于 → 检查更新」也会读取 GitHub 最新 Release。内置下载会并行测速 `gh-proxy.com`、`gh-proxy.org`、`ghfast.top`、`ghproxy.net`，自动选择当前网络下最快的线路，再交给系统下载器。
 
 ## 使用
 

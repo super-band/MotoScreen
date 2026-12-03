@@ -75,6 +75,7 @@ class MiniActivity : ComponentActivity() {
     private var updateAction: Button? = null
     private var updatePending: UpdateRelease? = null
     private var updateChecking = false
+    private var updatePreparing = false
     private var updateDownloading = false
     private var updateDownloadId = -1L
     private val updateHandler = Handler(Looper.getMainLooper())
@@ -1033,8 +1034,12 @@ class MiniActivity : ComponentActivity() {
     }
 
     private fun handleUpdateAction() {
-        if (updateDownloading) {
-            Toast.makeText(this, "更新包正在下载，等它下完", Toast.LENGTH_SHORT).show()
+        if (updateDownloading || updatePreparing) {
+            Toast.makeText(
+                this,
+                if (updatePreparing) "正在测速下载线路" else "更新包正在下载，等它下完",
+                Toast.LENGTH_SHORT,
+            ).show()
             return
         }
         val release = updatePending
@@ -1061,10 +1066,38 @@ class MiniActivity : ComponentActivity() {
                 .show()
             return
         }
-        val id = UpdateDownloader.start(this, apkUrl, release.version)
+        beginUpdateDownload(apkUrl, release.version)
+    }
+
+    private fun beginUpdateDownload(directUrl: String, version: String) {
+        if (updatePreparing || updateDownloading) return
+        updatePreparing = true
+        updateAction?.apply {
+            isEnabled = false
+            text = "测速中…"
+        }
+        updateStatus?.text = "正在测速下载线路…"
+        Thread {
+            val selected = runCatching { GithubProxy.fastestUrl(directUrl) }
+                .getOrElse { directUrl }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                updatePreparing = false
+                startUpdateDownload(selected, version)
+            }
+        }.start()
+    }
+
+    private fun startUpdateDownload(url: String, version: String) {
+        val id = UpdateDownloader.start(this, url, version)
         if (id == null) {
+            updateAction?.apply {
+                isEnabled = true
+                text = "下载更新"
+            }
+            updateStatus?.text = "启动下载失败，打开发布页手动下载"
             Toast.makeText(this, "启动下载失败，打开发布页手动下载", Toast.LENGTH_SHORT).show()
-            openExternalUrl(release.pageUrl)
+            openExternalUrl(UpdateChecker.releasePage())
             return
         }
         updateDownloadId = id

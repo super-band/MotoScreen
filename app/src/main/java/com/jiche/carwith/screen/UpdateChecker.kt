@@ -54,6 +54,8 @@ object UpdateChecker {
         val beta: Int?,
     )
 
+    fun releasePage(): String = RELEASES_PAGE
+
     fun check(currentVersion: String): UpdateCheckResult {
         val conn = try {
             (URL(API).openConnection() as HttpURLConnection).apply {
@@ -102,7 +104,7 @@ object UpdateChecker {
             if (!name.endsWith(".apk", ignoreCase = true)) continue
             val url = asset.optString("browser_download_url")
             if (url.isBlank()) continue
-            apkAssets += Asset(name, proxyUrl(url), asset.optLong("size"))
+            apkAssets += Asset(name, url, asset.optLong("size"))
         }
         val apk = apkAssets.firstOrNull { asset ->
             asset.name.contains("release", ignoreCase = true) &&
@@ -128,9 +130,6 @@ object UpdateChecker {
             apkSize = apk.size,
         )
     }
-
-    private fun proxyUrl(url: String): String =
-        if (url.startsWith("https://github.com/")) "https://gh-proxy.com/$url" else url
 
     private fun extractVersion(raw: String): String? {
         val match = Regex("""(\d+)\.(\d+)(?:\.(\d+))?(?:-beta(\d+))?""", RegexOption.IGNORE_CASE)

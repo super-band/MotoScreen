@@ -350,25 +350,15 @@ class ControlActivity : Activity() {
                 marginEnd = dp(8)
             })
         }
-        add("上") {
-            sendVirtualAction(
-                if (HandlebarModeStore.isSequence(this@ControlActivity)) HbAction.KNOB_BACK else HbAction.DPAD_UP,
-                "上",
-            )
-        }
-        add("下") {
-            sendVirtualAction(
-                if (HandlebarModeStore.isSequence(this@ControlActivity)) HbAction.KNOB_FORWARD else HbAction.DPAD_DOWN,
-                "下",
-            )
-        }
+        add("上") { sendVirtualAction(HbAction.DPAD_UP, "上") }
+        add("下") { sendVirtualAction(HbAction.DPAD_DOWN, "下") }
         add("SET") { virtualSelect() }
         return bar
     }
 
     private fun virtualSelect() {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastVirtualSelectAt in 0 until 350L) {
+        if (now - lastVirtualSelectAt in 0 until 250L) {
             pendingVirtualSelect?.let(virtualHandler::removeCallbacks)
             pendingVirtualSelect = null
             lastVirtualSelectAt = 0L
@@ -382,7 +372,7 @@ class ControlActivity : Activity() {
             sendVirtualAction(HbAction.SELECT, "SET")
         }
         pendingVirtualSelect = single
-        virtualHandler.postDelayed(single, 300L)
+        virtualHandler.postDelayed(single, 200L)
     }
 
     private fun sendVirtualAction(action: HbAction, label: String) {

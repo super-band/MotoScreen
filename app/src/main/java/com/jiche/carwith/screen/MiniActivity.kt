@@ -608,22 +608,10 @@ class MiniActivity : ComponentActivity() {
                 MiniState.log("[BTN] capture enabled=$checked")
             }
         })
-        handlebarCard.addView(Switch(this).apply {
-            text = "上下键使用顺序导航（旋钮模式）"
-            setTextColor(color(R.color.text_heading))
-            textSize = 14f
-            minHeight = dp(48)
-            isChecked = HandlebarModeStore.isSequence(this@MiniActivity)
-            setOnCheckedChangeListener { _, checked ->
-                HandlebarModeStore.setSequence(this@MiniActivity, checked)
-                MiniState.log("[BTN] navigation mode=${if (checked) "sequence" else "direction"}")
-            }
-        })
         handlebarCard.addView(bodyText(
-            "启用后自动连接车机 A2DP 接收手把按键，App 声音仍走手机扬声器。\n" +
-                "顺序模式：上/下按旋钮方式逐项移动，能覆盖横向项目；方向模式：上/下发送四方向键。\n" +
-                "SET 短按确认、双击返回；当前仪表固件只发短按，不支持长按。\n" +
-                "全屏控制页底部有「上 / 下 / SET」三个虚拟键，上/下跟随导航模式，SET 单击确认、双击返回。",
+            "默认关闭，需要时手动打开；启用后应用会连接车机 A2DP 接收手把按键，App 声音仍走手机扬声器。\n" +
+                "上/下发送四方向键，SET 短按确认、双击返回；当前仪表固件只发短按，不支持长按。\n" +
+                "全屏控制页底部有「上 / 下 / SET」三个虚拟键，SET 单击确认、双击返回。",
         ))
         root.addView(handlebarCard, linearParams(bottom = 14))
 

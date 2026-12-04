@@ -82,6 +82,7 @@ internal enum class HbAction(val id: String) {
 internal object HbMap {
     private const val PREF = "moto_handlebar_map"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_DEFAULT_OFF_MIGRATED = "default_off_migrated"
     private const val KEY_DOUBLE_MS = "double_ms"
     private const val KEY_LONG_MS = "long_ms"
     private const val KEY_HOLDS = "holds"
@@ -100,7 +101,19 @@ internal object HbMap {
         e.apply()
     }
 
-    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
+    fun isEnabled(context: Context): Boolean {
+        val prefs = prefs(context)
+        if (!prefs.getBoolean(KEY_DEFAULT_OFF_MIGRATED, false)) {
+            // Existing installs had capture on by default. Turn it off once, then
+            // respect whatever the rider chooses from the home switch.
+            prefs.edit()
+                .putBoolean(KEY_ENABLED, false)
+                .putBoolean(KEY_DEFAULT_OFF_MIGRATED, true)
+                .apply()
+            return false
+        }
+        return prefs.getBoolean(KEY_ENABLED, false)
+    }
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
@@ -274,8 +287,7 @@ internal class HandlebarController(
                 "thread=${Thread.currentThread().name} =====",
         )
         log(
-            "[BTN] config enabled=${HbMap.isEnabled(context)} " +
-                "mode=short-only nav=${if (HandlebarModeStore.isSequence(context)) "sequence" else "direction"}",
+            "[BTN] config enabled=${HbMap.isEnabled(context)} mode=short-only nav=direction",
         )
         log("[BTN] map: fixed UP→up, DOWN→down, SET→select (legacy mapping ignored)")
         logBluetoothState()
@@ -725,12 +737,12 @@ internal class HandlebarController(
         HbGesture.NAV_BACK,
         HbGesture.NAV_BACK_2,
         HbGesture.NAV_BACK_LONG,
-        -> if (HandlebarModeStore.isSequence(context)) HbAction.KNOB_BACK else HbAction.DPAD_UP
+        -> HbAction.DPAD_UP
 
         HbGesture.NAV_FWD,
         HbGesture.NAV_FWD_2,
         HbGesture.NAV_FWD_LONG,
-        -> if (HandlebarModeStore.isSequence(context)) HbAction.KNOB_FORWARD else HbAction.DPAD_DOWN
+        -> HbAction.DPAD_DOWN
 
         HbGesture.SELECT -> HbAction.SELECT
 
@@ -836,7 +848,7 @@ internal class HandlebarController(
         /** BluetoothProfile.AVRCP; not public in the SDK but stable in AOSP. */
         const val AVRCP_PROFILE = 6
         const val KEEP_ALIVE_MS = 4_000L
-        const val SELECT_DOUBLE_MS = 300L
+        const val SELECT_DOUBLE_MS = 200L
         const val SELECT_DEDUPE_MS = 120L
         const val TRANSPORT_DEDUPE_MS = 600L
         const val REASSERT_SETTLE_MS = 1_500L

@@ -148,17 +148,14 @@ internal class HandlebarController(
         override fun onInputDeviceChanged(deviceId: Int) = logInputDevices("changed")
     }
     private var reasserted = false
-    private var lastEnterAt = 0L
-    private var lastEnterDropLogAt = 0L
+    private var pendingSelect: Runnable? = null
+    private var lastSelectTapAt = 0L
+    private var lastSelectKeyAt = 0L
     @Volatile private var keyEventCount = 0
     @Volatile private var volumeEventCount = 0
     @Volatile private var keepAliveTicks = 0
 
-    private data class HeldState(
-        var downAt: Long,
-        var longFired: Boolean,
-        var repeat: Runnable? = null,
-    )
+    private data class HeldState(var downAt: Long)
 
     private val mediaAttrs by lazy {
         AudioAttributes.Builder()
@@ -225,12 +222,12 @@ internal class HandlebarController(
 
         override fun onPlay() {
             log("[BTN] AVRCP transport onPlay")
-            enterPress()
+            transportSelect()
         }
 
         override fun onPause() {
             log("[BTN] AVRCP transport onPause")
-            enterPress()
+            transportSelect()
         }
     }
 
@@ -277,8 +274,8 @@ internal class HandlebarController(
                 "thread=${Thread.currentThread().name} =====",
         )
         log(
-            "[BTN] config enabled=${HbMap.isEnabled(context)} doubleTap=${HbMap.doubleTapMs(context)}ms " +
-                "longPress=${HbMap.longPressMs(context)}ms holds=${HbMap.holdsEnabled(context)}",
+            "[BTN] config enabled=${HbMap.isEnabled(context)} " +
+                "mode=short-only (this dash sends instantaneous down/up)",
         )
         log("[BTN] map: fixed UP→up, DOWN→down, SET→select (legacy mapping ignored)")
         logBluetoothState()
@@ -423,7 +420,6 @@ internal class HandlebarController(
         reasserted = false
         handler.removeCallbacksAndMessages(null)
         inputManager?.unregisterInputDeviceListener(inputListener)
-        held.values.forEach { state -> state.repeat?.let(handler::removeCallbacks) }
         held.clear()
         volumeObserver?.let { context.contentResolver.unregisterContentObserver(it) }
         volumeObserver = null
@@ -433,7 +429,10 @@ internal class HandlebarController(
         session?.release()
         session = null
         pinnedVolume = null
-        lastEnterAt = 0L
+        pendingSelect?.let(handler::removeCallbacks)
+        pendingSelect = null
+        lastSelectTapAt = 0L
+        lastSelectKeyAt = 0L
         log(
             "[BTN] ===== handlebar controller STOP: saw $keyEventCount AVRCP key events, " +
                 "$volumeEventCount volume events =====",
@@ -617,69 +616,69 @@ internal class HandlebarController(
 
     private fun onKeyDown(keyCode: Int, repeatCount: Int) {
         val channel = channelOf(keyCode) ?: return
-        val state = held.getOrPut(channel) { HeldState(0L, false) }
+        val state = held.getOrPut(channel) { HeldState(0L) }
         if (repeatCount == 0) {
             state.downAt = SystemClock.elapsedRealtime()
-            state.longFired = false
-            scheduleLongPress(channel, state)
-        } else if (!state.longFired && HbMap.holdsEnabled(context)) {
-            // Some pods express a long press through key repeat instead of down/up timing.
-            state.repeat?.let(handler::removeCallbacks)
-            state.repeat = null
-            state.longFired = true
-            state.downAt = 0L
-            log("[BTN] LONG-PRESS (repeat) channel=$channel key=${keyName(keyCode)} repeat=$repeatCount")
-            emit(longGestureOf(channel))
+        } else {
+            // This dash sends only instantaneous down/up; ignore synthetic repeats.
+            log("[BTN] KEY-REPEAT ignored channel=$channel repeat=$repeatCount")
         }
-    }
-
-    private fun scheduleLongPress(channel: String, state: HeldState) {
-        state.repeat?.let(handler::removeCallbacks)
-        state.repeat = null
-        if (!HbMap.holdsEnabled(context) || channel == "sel") return
-        val runnable = object : Runnable {
-            override fun run() {
-                val current = held[channel] ?: return
-                if (current.downAt == 0L || !started) return
-                if (!current.longFired) {
-                    current.longFired = true
-                    log(
-                        "[BTN] LONG-PRESS channel=$channel " +
-                            "after=${HbMap.longPressMs(context)}ms — start repeat",
-                    )
-                    emit(longGestureOf(channel))
-                } else {
-                    emit(longGestureOf(channel))
-                }
-                handler.postDelayed(this, REPEAT_MS)
-            }
-        }
-        state.repeat = runnable
-        handler.postDelayed(runnable, HbMap.longPressMs(context))
     }
 
     private fun onKeyUp(keyCode: Int) {
         val channel = channelOf(keyCode) ?: return
         val state = held[channel] ?: return
-        state.repeat?.let(handler::removeCallbacks)
-        state.repeat = null
-        if (state.longFired) {
-            state.longFired = false
-            state.downAt = 0L
-            log("[BTN] KEY-UP channel=$channel after long/repeat — no extra click")
+        val now = SystemClock.elapsedRealtime()
+        val heldMs = now - state.downAt
+        state.downAt = 0L
+        if (channel == "sel") {
+            lastSelectKeyAt = now
+            log("[BTN] KEY-UP channel=sel held=${heldMs}ms → SET tap")
+            selectTap()
             return
         }
-        val heldMs = SystemClock.elapsedRealtime() - state.downAt
-        state.downAt = 0L
-        val longMs = HbMap.longPressMs(context)
-        log("[BTN] KEY-UP channel=$channel held=${heldMs}ms longThreshold=${longMs}ms holdsOn=${HbMap.holdsEnabled(context)}")
-        if (HbMap.holdsEnabled(context) && heldMs >= longMs) {
-            emit(longGestureOf(channel))
-        } else {
-            val (single, _) = tapGesturesOf(channel)
-            log("[BTN] KEY-UP channel=$channel → immediate ${single.id}")
-            emit(single)
+        val (single, _) = tapGesturesOf(channel)
+        log("[BTN] KEY-UP channel=$channel held=${heldMs}ms → short ${single.id}")
+        emit(single)
+    }
+
+    /**
+     * SET has to debounce duplicate AVRCP events first, then distinguish a second
+     * physical click from the same click's transport callback. Single click waits
+     * for the double-click window; second click within it becomes BACK.
+     */
+    private fun selectTap() {
+        val now = SystemClock.elapsedRealtime()
+        val gap = now - lastSelectTapAt
+        if (gap in 0 until SELECT_DEDUPE_MS) {
+            log("[BTN] SET duplicate event ignored (${gap}ms)")
+            return
         }
+        lastSelectTapAt = now
+        val pending = pendingSelect
+        if (pending != null) {
+            handler.removeCallbacks(pending)
+            pendingSelect = null
+            log("[BTN] SET double click → BACK")
+            emit(HbGesture.SELECT_2)
+            return
+        }
+        val single = Runnable {
+            pendingSelect = null
+            log("[BTN] SET single click → SELECT")
+            emit(HbGesture.SELECT)
+        }
+        pendingSelect = single
+        handler.postDelayed(single, SELECT_DOUBLE_MS)
+    }
+
+    private fun transportSelect() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSelectKeyAt < TRANSPORT_DEDUPE_MS) {
+            log("[BTN] SET transport callback ignored (key event already handled)")
+            return
+        }
+        selectTap()
     }
 
     private fun onVolumeChanged() {
@@ -712,20 +711,6 @@ internal class HandlebarController(
         emit(single)
     }
 
-    private fun enterPress() {
-        val now = SystemClock.elapsedRealtime()
-        val gap = now - lastEnterAt
-        if (gap in 0 until ENTER_MIN_GAP_MS) {
-            if (now - lastEnterDropLogAt > 2_000L) {
-                lastEnterDropLogAt = now
-                log("[BTN] play/pause ${gap}ms after last one — feedback loop dropped")
-            }
-            return
-        }
-        lastEnterAt = now
-        emit(HbGesture.SELECT)
-    }
-
     private fun emit(gesture: HbGesture) {
         val action = directActionOf(gesture)
         log(
@@ -747,9 +732,9 @@ internal class HandlebarController(
         HbGesture.NAV_FWD_LONG,
         -> HbAction.DPAD_DOWN
 
-        HbGesture.SELECT,
-        HbGesture.SELECT_2,
-        -> HbAction.SELECT
+        HbGesture.SELECT -> HbAction.SELECT
+
+        HbGesture.SELECT_2 -> HbAction.BACK
 
         HbGesture.SELECT_LONG -> HbAction.BACK
     }
@@ -815,12 +800,6 @@ internal class HandlebarController(
         else -> HbGesture.SELECT to HbGesture.SELECT_2
     }
 
-    private fun longGestureOf(channel: String): HbGesture = when (channel) {
-        "back" -> HbGesture.NAV_BACK_LONG
-        "fwd" -> HbGesture.NAV_FWD_LONG
-        else -> HbGesture.SELECT_LONG
-    }
-
     private fun safeVolume(): Int? = runCatching {
         audio?.getStreamVolume(AudioManager.STREAM_MUSIC)
     }.getOrNull()
@@ -857,8 +836,9 @@ internal class HandlebarController(
         /** BluetoothProfile.AVRCP; not public in the SDK but stable in AOSP. */
         const val AVRCP_PROFILE = 6
         const val KEEP_ALIVE_MS = 4_000L
-        const val REPEAT_MS = 140L
-        const val ENTER_MIN_GAP_MS = 150L
+        const val SELECT_DOUBLE_MS = 300L
+        const val SELECT_DEDUPE_MS = 120L
+        const val TRANSPORT_DEDUPE_MS = 600L
         const val REASSERT_SETTLE_MS = 1_500L
         const val REASSERT_GAP_MS = 500L
         const val MEDIA_CHANNEL = "moto_handlebar_media"

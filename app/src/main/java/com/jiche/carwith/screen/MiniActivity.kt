@@ -610,7 +610,7 @@ class MiniActivity : ComponentActivity() {
         })
         handlebarCard.addView(bodyText(
             "启用后自动连接车机 A2DP 接收手把按键，App 声音仍走手机扬声器。\n" +
-                "上/下短按移动焦点，长按连续移动；SET 短按确认，长按返回。\n" +
+                "上/下短按移动焦点，SET 短按确认、双击返回；当前仪表固件只发短按，不支持长按。\n" +
                 "全屏控制页底部有「上 / 下 / SET / 返回」虚拟键，可先点屏幕测试。",
         ))
         root.addView(handlebarCard, linearParams(bottom = 14))

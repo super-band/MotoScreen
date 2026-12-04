@@ -5,6 +5,8 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -39,6 +41,9 @@ class ControlActivity : Activity() {
     private var edgeSwipeStartX = 0f
     private var edgeSwipeStartY = 0f
     private var backCallback: OnBackInvokedCallback? = null
+    private val virtualHandler = Handler(Looper.getMainLooper())
+    private var pendingVirtualSelect: Runnable? = null
+    private var lastVirtualSelectAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -183,6 +188,9 @@ class ControlActivity : Activity() {
             }
         }
         backCallback = null
+        pendingVirtualSelect?.let(virtualHandler::removeCallbacks)
+        pendingVirtualSelect = null
+        virtualHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -328,7 +336,7 @@ class ControlActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             setBackgroundColor(Color.argb(170, 10, 14, 20))
         }
-        fun add(label: String, action: HbAction) {
+        fun add(label: String, onClick: () -> Unit) {
             bar.addView(Button(this).apply {
                 text = label
                 textSize = 13f
@@ -337,18 +345,44 @@ class ControlActivity : Activity() {
                 setBackgroundColor(Color.argb(210, 20, 28, 38))
                 minWidth = 0
                 minimumWidth = 0
-                setOnClickListener {
-                    sendVirtualAction(action, label)
-                }
-            }, LinearLayout.LayoutParams(dp(64), dp(46)).apply {
+                setOnClickListener { onClick() }
+            }, LinearLayout.LayoutParams(dp(72), dp(46)).apply {
                 marginEnd = dp(8)
             })
         }
-        add("上", HbAction.DPAD_UP)
-        add("下", HbAction.DPAD_DOWN)
-        add("SET", HbAction.SELECT)
-        add("返回", HbAction.BACK)
+        add("上") {
+            sendVirtualAction(
+                if (HandlebarModeStore.isSequence(this@ControlActivity)) HbAction.KNOB_BACK else HbAction.DPAD_UP,
+                "上",
+            )
+        }
+        add("下") {
+            sendVirtualAction(
+                if (HandlebarModeStore.isSequence(this@ControlActivity)) HbAction.KNOB_FORWARD else HbAction.DPAD_DOWN,
+                "下",
+            )
+        }
+        add("SET") { virtualSelect() }
         return bar
+    }
+
+    private fun virtualSelect() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastVirtualSelectAt in 0 until 350L) {
+            pendingVirtualSelect?.let(virtualHandler::removeCallbacks)
+            pendingVirtualSelect = null
+            lastVirtualSelectAt = 0L
+            sendVirtualAction(HbAction.BACK, "SET双击")
+            return
+        }
+        lastVirtualSelectAt = now
+        val single = Runnable {
+            pendingVirtualSelect = null
+            lastVirtualSelectAt = 0L
+            sendVirtualAction(HbAction.SELECT, "SET")
+        }
+        pendingVirtualSelect = single
+        virtualHandler.postDelayed(single, 300L)
     }
 
     private fun sendVirtualAction(action: HbAction, label: String) {

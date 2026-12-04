@@ -275,7 +275,7 @@ internal class HandlebarController(
         )
         log(
             "[BTN] config enabled=${HbMap.isEnabled(context)} " +
-                "mode=short-only (this dash sends instantaneous down/up)",
+                "mode=short-only nav=${if (HandlebarModeStore.isSequence(context)) "sequence" else "direction"}",
         )
         log("[BTN] map: fixed UP→up, DOWN→down, SET→select (legacy mapping ignored)")
         logBluetoothState()
@@ -725,12 +725,12 @@ internal class HandlebarController(
         HbGesture.NAV_BACK,
         HbGesture.NAV_BACK_2,
         HbGesture.NAV_BACK_LONG,
-        -> HbAction.DPAD_UP
+        -> if (HandlebarModeStore.isSequence(context)) HbAction.KNOB_BACK else HbAction.DPAD_UP
 
         HbGesture.NAV_FWD,
         HbGesture.NAV_FWD_2,
         HbGesture.NAV_FWD_LONG,
-        -> HbAction.DPAD_DOWN
+        -> if (HandlebarModeStore.isSequence(context)) HbAction.KNOB_FORWARD else HbAction.DPAD_DOWN
 
         HbGesture.SELECT -> HbAction.SELECT
 

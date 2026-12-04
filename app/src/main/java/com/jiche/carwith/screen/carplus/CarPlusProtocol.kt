@@ -122,9 +122,9 @@ internal object CarPlusProtocol {
         val items = listOf(
             text(1, "I_FRAME_INTERVAL") + varint(2, 20),
             text(1, "CONNECT_TYPE") + varint(2, 5),
-            // Prefer the head unit's real canvas over the sender's width-bucketed default.
-            // This is the CarPToCarL 1.2.38 behaviour: useVehicleResolution=true.
-            text(1, "DISABLE_RESOLUTION_OPTION") + varint(2, 1),
+            // Keep the sender's resolution option; 1280 is sharper when downscaled to 800.
+            // Large map UI is handled by CarWith's own map-size setting, not by lowering the source.
+            text(1, "DISABLE_RESOLUTION_OPTION") + varint(2, 0),
             text(1, "CONTENT_ENCRYPTION") + varint(2, 0),
             text(1, "MEDIA_LYRIC_SUPPORT") + varint(2, 1),
         )

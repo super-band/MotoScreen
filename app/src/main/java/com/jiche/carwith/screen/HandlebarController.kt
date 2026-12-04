@@ -480,7 +480,7 @@ internal class HandlebarController(
         startSilence()
         routeSilenceToBike()
         publishMetadata()
-        postMediaNotification()
+        cancelMediaNotification()
         session?.isActive = true
         session?.setPlaybackState(playbackState)
     }
@@ -565,6 +565,10 @@ internal class HandlebarController(
         session?.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, "投屏")
+                // AVRCP head units print "Unavailable" when artist/album are absent.
+                // Non-breaking spaces keep the attributes present but visually blank.
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "\u00A0")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, "\u00A0")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, 3_600_000L)
                 .build(),
         )

@@ -1,6 +1,7 @@
 package com.jiche.carwith.screen
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -2333,6 +2334,7 @@ class MiniActivity : ComponentActivity() {
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun deviceLabel(device: BluetoothDevice): String =
         runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: device.address

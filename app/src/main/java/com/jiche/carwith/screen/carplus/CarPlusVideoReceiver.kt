@@ -496,9 +496,15 @@ class CarPlusVideoReceiver(
                         "DISABLE_RESOLUTION_OPTION=0 CONTENT_ENCRYPTION=0 MEDIA_LYRIC_SUPPORT=1",
                 )
                 send(CarPlusProtocol.HU_FEATURE_CONFIG, CarPlusProtocol.featureConfig())
-                val deadline = SystemClock.elapsedRealtime() + 3_000
+                // The sender accepts the encoder request before it finishes its own
+                // feature-config init. Waiting the full 3s added a visible first-frame
+                // delay and could let the first connection look dead.
+                val deadline = SystemClock.elapsedRealtime() + 350L
                 while (running.get() && !featureConfigAcked && SystemClock.elapsedRealtime() < deadline) {
-                    Thread.sleep(50)
+                    Thread.sleep(25)
+                }
+                if (!featureConfigAcked) {
+                    log("[CAR+] feature ack grace expired after 350ms; requesting encoder anyway")
                 }
                 sendEncoderInit()
             }

@@ -2,6 +2,8 @@ package com.jiche.carwith.screen
 
 import android.Manifest
 import android.app.AlertDialog
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -89,6 +91,7 @@ class MiniActivity : ComponentActivity() {
     private lateinit var rowPxc: TextView
     private lateinit var rowAudio: TextView
     private lateinit var rowBluetooth: TextView
+    private lateinit var audioSinkSummary: TextView
     private lateinit var rowDecoder: TextView
     private lateinit var rowEncoder: TextView
     private lateinit var rowMode: TextView
@@ -1326,6 +1329,12 @@ class MiniActivity : ComponentActivity() {
                 SystemLinks.openBluetoothSettings(this@MiniActivity)
             }, weighted(left = 8))
         }, linearParams(height = 48, bottom = 8))
+        tools.addView(secondaryButton("音频蓝牙设备") {
+            showAudioSinkDialog()
+        }, linearParams(height = 48, bottom = 5))
+        audioSinkSummary = bodyText("")
+        updateAudioSinkSummary()
+        tools.addView(audioSinkSummary)
         tools.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(secondaryButton("后台运行设置") {
@@ -2249,6 +2258,84 @@ class MiniActivity : ComponentActivity() {
             }
             .show()
     }
+
+    private fun showAudioSinkDialog() {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            CarDialogs.builder(this)
+                .setTitle("需要蓝牙权限")
+                .setMessage("授权后才能读取已配对设备并选择音频蓝牙。")
+                .setPositiveButton("打开应用设置") { _, _ ->
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:$packageName"),
+                        ),
+                    )
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+        val devices = runCatching {
+            adapter?.bondedDevices.orEmpty().sortedBy { deviceLabel(it) }
+        }.getOrDefault(emptyList())
+        if (devices.isEmpty()) {
+            CarDialogs.builder(this)
+                .setTitle("音频蓝牙设备")
+                .setMessage("没有已配对的蓝牙设备。请先在系统蓝牙中配对手册/车机。")
+                .setPositiveButton("打开蓝牙设置") { _, _ ->
+                    SystemLinks.openBluetoothSettings(this)
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
+        val selected = AudioSinkStore.load(this)
+        val labels = ArrayList<String>(devices.size + 1)
+        labels += "自动识别 CFMOTO"
+        devices.forEach { labels += deviceLabel(it) }
+        var checked = 0
+        if (selected != null) {
+            val index = devices.indexOfFirst {
+                it.address.equals(selected.address, ignoreCase = true)
+            }
+            if (index >= 0) checked = index + 1
+        }
+        CarDialogs.builder(this)
+            .setTitle("音频蓝牙设备")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                if (which == 0) {
+                    AudioSinkStore.clear(this)
+                } else {
+                    val device = devices[which - 1]
+                    AudioSinkStore.save(this, device.address, deviceLabel(device))
+                }
+                updateAudioSinkSummary()
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun updateAudioSinkSummary() {
+        if (!::audioSinkSummary.isInitialized) return
+        val selected = AudioSinkStore.load(this)
+        audioSinkSummary.text = if (selected == null) {
+            "当前：自动识别 CFMOTO"
+        } else {
+            "当前：${selected.name} · ${selected.address}"
+        }
+    }
+
+    private fun deviceLabel(device: BluetoothDevice): String =
+        runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: device.address
 
     private fun showBackgroundRunSettings() {
         val ignoringOptimization = SystemLinks.isIgnoringBatteryOptimizations(this)

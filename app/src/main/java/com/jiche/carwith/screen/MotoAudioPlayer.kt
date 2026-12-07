@@ -17,7 +17,7 @@ import android.os.Looper
  * best-effort media-routing mechanism.
  */
 class MotoAudioPlayer(
-    context: Context,
+    private val context: Context,
     private val log: (String) -> Unit,
 ) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -153,6 +153,9 @@ class MotoAudioPlayer(
                     AudioAttributes.Builder()
                         .setUsage(usage)
                         .setContentType(contentType)
+                        // CarWith captures media with REMOTE_SUBMIX; keep our own PCM
+                        // out of that capture or the phone/Bluetooth output goes silent.
+                        .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
                         .build(),
                 )
                 .setAudioFormat(
@@ -205,9 +208,14 @@ class MotoAudioPlayer(
     private fun resolveExplicitDevice(): AudioDeviceInfo? {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         if (effectiveRoute() == AudioOutputRoute.BIKE_BLUETOOTH) {
+            val selected = AudioSinkStore.load(context)
             return outputs
                 .filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
-                .sortedByDescending { isBikeA2dp(it) }
+                .sortedWith(
+                    compareByDescending<AudioDeviceInfo> {
+                        selected != null && it.address.equals(selected.address, ignoreCase = true)
+                    }.thenByDescending { isBikeA2dp(it) },
+                )
                 .firstOrNull()
         }
 

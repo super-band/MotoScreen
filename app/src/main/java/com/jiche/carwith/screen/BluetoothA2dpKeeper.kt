@@ -244,9 +244,16 @@ class BluetoothA2dpKeeper(
     @SuppressLint("MissingPermission")
     private fun findPairedBike(adapter: BluetoothAdapter): BluetoothDevice? {
         if (!hasBluetoothPermission()) return null
+        val selected = AudioSinkStore.load(context)
         return runCatching {
-            adapter.bondedDevices?.firstOrNull { device ->
-                safeDeviceName(device)?.contains("CFMOTO", ignoreCase = true) == true
+            val bonded = adapter.bondedDevices.orEmpty()
+            if (selected != null) {
+                bonded.firstOrNull { it.address.equals(selected.address, ignoreCase = true) }
+            } else {
+                // Legacy fallback until the rider picks a device explicitly.
+                bonded.firstOrNull { device ->
+                    safeDeviceName(device)?.contains("CFMOTO", ignoreCase = true) == true
+                }
             }
         }.getOrNull()
     }

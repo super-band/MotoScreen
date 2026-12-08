@@ -7,7 +7,7 @@
 - 包名：`com.jiche.carwith.screen`
 - 作者：super-band
 - 项目：https://github.com/super-band/MotoScreen
-- 下载：https://github.com/super-band/MotoScreen/releases/latest
+- 安装包：GitHub Actions 最近一次 `main` 构建产物的 `moto-mi-debug-apk` / `moto-mi-release-apk`
 
 > 本项目与 CFMOTO、小米、百度、OPPO、荣耀等厂商无隶属或官方合作关系。
 > 协议实现参考了 OpenCfMoto、CarPToCarL、CarVeX、CarWithin 等开源项目。
@@ -110,12 +110,14 @@ HyperOS 建议把本应用的省电策略设为「无限制」，并允许自启
 
 ## 安装
 
-从 [Releases](https://github.com/super-band/MotoScreen/releases/latest) 下载：
+从 GitHub Actions 最近一次成功的 `main` 构建下载附件：
 
-- `MotoScreen-<版本>-release.apk`：正式签名包，可直接覆盖安装
-- `MotoScreen-<版本>-debug.apk`：调试包，仅用于开发
+- `moto-mi-release-apk`：release 构建产物；配置签名 secrets 时为正式签名包，可直接覆盖安装
+- `moto-mi-debug-apk`：调试包，仅用于开发
 
-应用内「关于 → 检查更新」也会读取 GitHub 最新 Release。内置下载会并行测速 `gh-proxy.com`、`gh-proxy.org`、`ghfast.top`、`ghproxy.net`，自动选择当前网络下最快的线路，再交给系统下载器。
+项目不再通过 tag 创建 Release；历史 Release 仍可在仓库 Releases 页面查看。
+
+应用内「关于 → 检查更新」仍会读取历史 Release；后续新构建请从 Actions artifacts 获取。内置下载会并行测速 `gh-proxy.com`、`gh-proxy.org`、`ghfast.top`、`ghproxy.net`，自动选择当前网络下最快的线路，再交给系统下载器。
 
 ## 使用
 
@@ -164,9 +166,9 @@ Release 签名通过仓库 Secrets 配置：
 
 `.github/workflows/build.yml` 的行为：
 
-- push 到 `main`：lint、单测、构建 debug/release，并刷新 rolling Release `latest`
-- 推送 `v*` 标签：创建正式版 Release 并上传 APK
-- 可选配置 `WECOM_WEBHOOK`，构建成功/失败会直接发送企业微信通知
+- push 到 `main`：lint、单测、构建 debug/release，APK 作为 Actions artifacts 提供下载
+- 不再按 `v*` tag 构建或发版：tag 不会触发流水线，也不会创建 Release
+- 可选配置 `WECOM_WEBHOOK`，`main` 构建成功/失败会直接发送企业微信通知（通知内附 artifacts 链接）
 
 ## 已知限制
 

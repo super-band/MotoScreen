@@ -13,7 +13,7 @@ internal class KeyFrameReplayBuffer(
     @Volatile private var keyHeight = 0
     @Volatile private var keyAt = 0L
     @Volatile private var replayUntil = 0L
-    private var lastReplayAt = 0L
+    private var lastReplayAt: Long? = null
     @Volatile private var replayedFrames = 0L
 
     val count: Long get() = replayedFrames
@@ -47,7 +47,7 @@ internal class KeyFrameReplayBuffer(
         keyHeight = 0
         keyAt = 0L
         replayUntil = 0L
-        lastReplayAt = 0L
+        lastReplayAt = null
     }
 
     /**
@@ -63,7 +63,8 @@ internal class KeyFrameReplayBuffer(
         val frame = keyFrame ?: return null
         val current = now()
         if (replayUntil <= current || current - keyAt > maxAgeMs) return null
-        if (current - lastReplayAt < minGapMs) return null
+        val previous = lastReplayAt
+        if (previous != null && current - previous < minGapMs) return null
         lastReplayAt = current
         replayedFrames++
         return frame.copyOf()

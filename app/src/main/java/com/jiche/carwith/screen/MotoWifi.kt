@@ -33,6 +33,8 @@ object MotoWifi {
     @Volatile private var connecting = false
     @Volatile private var bikeSeenAt = 0L
     @Volatile private var skipGuessOnce = false
+    /** The current Wi-Fi was adopted before we could prove it is the bike. */
+    @Volatile private var guessedNetwork = false
 
     @Volatile var network: Network? = null
         private set
@@ -54,7 +56,11 @@ object MotoWifi {
         bikeSeenAt = 0L
         skipGuessOnce = false
         if (network != null && !connecting) {
-            MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
+            if (guessedNetwork) {
+                MiniState.setWifi("正在确认车机 Wi-Fi", Stage.WAIT)
+            } else {
+                MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
+            }
             main.post(onReady)
             return
         }
@@ -126,6 +132,7 @@ object MotoWifi {
                 if (desired?.ssid != vehicle.ssid) return
                 network = net
                 connecting = false
+                guessedNetwork = false
                 reconnectAttempts = 0
                 reconnectScheduled = false
                 ProcessNetworkBinding.set(cm, net)
@@ -148,6 +155,7 @@ object MotoWifi {
                 if (network != net) return
                 network = null
                 connecting = false
+                guessedNetwork = false
                 ProcessNetworkBinding.set(cm, null)
                 MiniState.setWifi("车机 Wi-Fi 已断开", Stage.ERROR)
                 MiniState.log("[WIFI] ${vehicle.ssid} lost")
@@ -180,10 +188,16 @@ object MotoWifi {
         unregister(cm, preserveState = true)
         network = net
         connecting = false
+        guessedNetwork = guess
         reconnectAttempts = 0
         reconnectScheduled = false
         ProcessNetworkBinding.set(cm, net)
-        MiniState.setWifi("已连接 $ssid", Stage.OK)
+        // A guessed SSID is not proof that the bike is on this network. Keep the
+        // status honest until the PXC listener sees a dashboard connect.
+        MiniState.setWifi(
+            if (guess) "正在确认车机 Wi-Fi" else "已连接 $ssid",
+            if (guess) Stage.WAIT else Stage.OK,
+        )
         if (guess) {
             val started = SystemClock.elapsedRealtime()
             MiniState.log("[WIFI] SSID 不可读，先沿用当前网络，观察 ${GUESS_OBSERVE_MS}ms")
@@ -230,6 +244,10 @@ object MotoWifi {
     /** Called by the PXC listener when a dashboard actually connects. */
     fun noteBikeConnected() {
         bikeSeenAt = SystemClock.elapsedRealtime()
+        guessedNetwork = false
+        desired?.let { vehicle ->
+            if (network != null) MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
+        }
     }
 
     /** Drop a stale network object and let the normal backoff drive a fresh request. */
@@ -239,6 +257,7 @@ object MotoWifi {
         synchronized(lock) {
             network = null
             connecting = false
+            guessedNetwork = false
         }
         ProcessNetworkBinding.set(cm, null)
         unregister(cm, preserveState = true)
@@ -274,6 +293,7 @@ object MotoWifi {
         reconnectScheduled = false
         reconnectAttempts = 0
         bikeSeenAt = 0L
+        guessedNetwork = false
         main.removeCallbacksAndMessages(null)
         unregister(cm, preserveState = false)
         readyCallback = null

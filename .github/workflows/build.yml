@@ -89,6 +89,40 @@ jobs:
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
             -F body=@/tmp/ci-comment.md || true
 
+      - name: Prepare release assets
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p release-assets
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/debug/*.apk "release-assets/MotoScreen-$VERSION-debug.apk"
+          for f in app/build/outputs/apk/release/*.apk; do
+            case "$(basename "$f")" in
+              *unsigned*) cp "$f" "release-assets/MotoScreen-$VERSION-release-unsigned.apk" ;;
+              *) cp "$f" "release-assets/MotoScreen-$VERSION-release.apk" ;;
+            esac
+          done
+          ls -la release-assets
+
+      # Keep exactly one rolling release named "latest". No per-version tag or
+      # release is created; every successful main build replaces the same release.
+      - name: Publish rolling latest release
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          gh release delete latest --yes --cleanup-tag >/dev/null 2>&1 || true
+          git push origin :refs/tags/latest >/dev/null 2>&1 || true
+          gh release create latest \
+            --target "$GITHUB_SHA" \
+            --title "MotoScreen ${VERSION} · latest" \
+            --notes "main 分支最新构建 · 版本 ${VERSION} · commit ${GITHUB_SHA::7}
+
+          下载：优先使用 -release.apk（已签名）或 -debug.apk（可直接安装）；-release-unsigned.apk 需要自行签名。" \
+            --latest \
+            release-assets/*.apk
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -122,7 +156,7 @@ jobs:
           VERSION=${VERSION:-unknown}
           SHA="${GITHUB_SHA::7}"
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          ARTIFACTS_URL="${RUN_URL}#artifacts"
+          RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest"
 
           if [ "$RESULT" = "success" ]; then
             TITLE="✅ 机车投屏构建成功"
@@ -132,7 +166,7 @@ jobs:
               "提交：${SHA}" \
               "分支：main" \
               "构建：${RUN_URL}" \
-              "安装包（CI artifacts）：${ARTIFACTS_URL}")
+              "下载：${RELEASE_URL}")
           else
             TITLE="❌ 机车投屏构建失败"
             CONTENT=$(printf '%s\n' \

@@ -9,12 +9,16 @@ import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 /**
  * Owns the motorcycle SoftAP association and keeps trying to restore it while the
  * foreground service is alive. WifiNetworkSpecifier requests are terminal after a loss,
  * so re-requesting the same network is required when the dash sleeps or reboots.
  */
+private const val GUESS_OBSERVE_MS = 20_000L
+private const val UNKNOWN_SSID = "<unknown ssid>"
+
 object MotoWifi {
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
@@ -27,6 +31,8 @@ object MotoWifi {
     @Volatile private var reconnectAttempts = 0
     @Volatile private var reconnectScheduled = false
     @Volatile private var connecting = false
+    @Volatile private var bikeSeenAt = 0L
+    @Volatile private var skipGuessOnce = false
 
     @Volatile var network: Network? = null
         private set
@@ -45,6 +51,8 @@ object MotoWifi {
             shouldMaintain = true
         }
         MiniState.setVehicle(vehicle.displayName)
+        bikeSeenAt = 0L
+        skipGuessOnce = false
         if (network != null && !connecting) {
             MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
             main.post(onReady)
@@ -64,17 +72,27 @@ object MotoWifi {
         if (wifi.isWifiEnabled) {
             @Suppress("DEPRECATION")
             val connectedSsid = wifi.connectionInfo?.ssid?.trim('"')
-            if (connectedSsid.equals(vehicle.ssid, ignoreCase = true)) {
-                val existing = cm.allNetworks.firstOrNull { candidate ->
-                    val caps = cm.getNetworkCapabilities(candidate)
-                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                }
+            val ssidUnknown = connectedSsid.isNullOrBlank() ||
+                connectedSsid.equals(UNKNOWN_SSID, ignoreCase = true)
+            // A ROM that hides the SSID must not force a fresh WifiNetworkSpecifier request:
+            // adopt the current Wi-Fi for a short observation window first. If no dashboard
+            // connects, fall back to the explicit request so we never stay on the wrong net.
+            if (!skipGuessOnce && (ssidUnknown || connectedSsid.equals(vehicle.ssid, ignoreCase = true))) {
+                val candidates = listOfNotNull(cm.activeNetwork) + cm.allNetworks
+                val existing = candidates
+                    .distinct()
+                    .firstOrNull { candidate ->
+                        val caps = cm.getNetworkCapabilities(candidate)
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                            cm.getLinkProperties(candidate)?.linkAddresses?.any { address ->
+                                address.address is java.net.Inet4Address &&
+                                    !address.address.isLoopbackAddress
+                            } == true
+                    }
                 if (existing != null) {
-                    network = existing
-                    connecting = false
-                    reconnectAttempts = 0
-                    ProcessNetworkBinding.set(cm, existing)
-                    MiniState.setWifi("已连接 ${vehicle.ssid}", Stage.OK)
+                    adoptExisting(
+                        app, cm, existing, vehicle.ssid, guess = ssidUnknown,
+                    )
                     main.post { readyCallback?.invoke() }
                     return
                 }
@@ -82,6 +100,7 @@ object MotoWifi {
         }
 
         unregister(cm, preserveState = true)
+        skipGuessOnce = false
         connecting = true
         MiniState.setWifi(
             if (reconnectAttempts == 0) {
@@ -150,6 +169,84 @@ object MotoWifi {
         }
     }
 
+    /** Take over an already connected Wi-Fi network, but keep watching it for loss. */
+    private fun adoptExisting(
+        app: Context,
+        cm: ConnectivityManager,
+        net: Network,
+        ssid: String,
+        guess: Boolean,
+    ) {
+        unregister(cm, preserveState = true)
+        network = net
+        connecting = false
+        reconnectAttempts = 0
+        reconnectScheduled = false
+        ProcessNetworkBinding.set(cm, net)
+        MiniState.setWifi("已连接 $ssid", Stage.OK)
+        if (guess) {
+            val started = SystemClock.elapsedRealtime()
+            MiniState.log("[WIFI] SSID 不可读，先沿用当前网络，观察 ${GUESS_OBSERVE_MS}ms")
+            main.postDelayed({
+                if (!shouldMaintain || desired?.ssid != ssid) return@postDelayed
+                if (network == net && bikeSeenAt <= started) {
+                    MiniState.log("[WIFI] 沿用网络内无仪表连入，改走正式连接请求")
+                    skipGuessOnce = true
+                    invalidate(app, "guess-expired")
+                }
+            }, GUESS_OBSERVE_MS)
+        } else {
+        }
+        val monitor = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(lost: Network) {
+                if (network != lost || desired?.ssid != ssid) return
+                invalidate(app, "adopted-network-lost")
+            }
+
+            override fun onCapabilitiesChanged(
+                net: Network,
+                caps: NetworkCapabilities,
+            ) {
+                if (network == net && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    invalidate(app, "adopted-transport-lost")
+                }
+            }
+        }
+        callback = monitor
+        try {
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                monitor,
+            )
+        } catch (error: Exception) {
+            callback = null
+            MiniState.log("[WIFI] 复用网络监听失败：${error.javaClass.simpleName}")
+        }
+    }
+
+    /** Called by the PXC listener when a dashboard actually connects. */
+    fun noteBikeConnected() {
+        bikeSeenAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Drop a stale network object and let the normal backoff drive a fresh request. */
+    fun invalidate(context: Context, reason: String) {
+        val app = context.applicationContext
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        synchronized(lock) {
+            network = null
+            connecting = false
+        }
+        ProcessNetworkBinding.set(cm, null)
+        unregister(cm, preserveState = true)
+        MiniState.setWifi("车机 Wi‑Fi 已失效，重连中", Stage.ERROR)
+        MiniState.log("[WIFI] invalidate: $reason")
+        scheduleReconnect(app, reason)
+    }
+
     private fun scheduleReconnect(context: Context, reason: String) {
         if (!shouldMaintain) return
         if (reconnectScheduled) return
@@ -176,6 +273,7 @@ object MotoWifi {
         connecting = false
         reconnectScheduled = false
         reconnectAttempts = 0
+        bikeSeenAt = 0L
         main.removeCallbacksAndMessages(null)
         unregister(cm, preserveState = false)
         readyCallback = null

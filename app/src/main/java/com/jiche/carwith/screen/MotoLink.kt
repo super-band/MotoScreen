@@ -60,6 +60,7 @@ class MotoLink(
     @Volatile private var directWatchAt = 0L
     @Volatile private var directPullSeen = true
     @Volatile private var directFallbackDone = false
+    private var lastReplayLogged = 0L
 
     val isRunning: Boolean get() = running.get()
 
@@ -77,14 +78,24 @@ class MotoLink(
                 }
                 supervisor()
             } catch (error: Exception) {
-                log("[PXC] start failed: ${error.javaClass.simpleName}: ${error.message}")
+                val failure = PxcBindFailure.classify(error)
+                log(
+                    "[PXC] start failed kind=$failure: " +
+                        "${error.javaClass.simpleName}: ${error.message}",
+                )
                 val failedPort = lastBindFailurePort
-                if (error is java.net.BindException && failedPort != null) {
-                    MiniState.update("PXC 端口 $failedPort 被占用，正在退避重试")
-                    MiniState.setPxc("PXC 端口 $failedPort 被占用，将退避重试", Stage.ERROR)
-                } else {
-                    MiniState.update("PXC 启动失败")
-                    MiniState.setPxc("PXC 启动失败", Stage.ERROR)
+                when {
+                    failure == PxcBindFailure.PORT_IN_USE && failedPort != null -> {
+                        MiniState.update("PXC 端口 $failedPort 被占用，正在退避重试")
+                        MiniState.setPxc("PXC 端口 $failedPort 被占用，将退避重试", Stage.ERROR)
+                    }
+                    failure == PxcBindFailure.ADDRESS_UNAVAILABLE -> {
+                        // listen() already set the user-facing message; let Wi-Fi recovery own it.
+                    }
+                    else -> {
+                        MiniState.update("PXC 启动失败")
+                        MiniState.setPxc("PXC 启动失败", Stage.ERROR)
+                    }
                 }
                 synchronized(cycleLock) { closeBikeConnections() }
                 supervisor()
@@ -157,21 +168,35 @@ class MotoLink(
                     bind(InetSocketAddress(ip, port), 50)
                 }
             } catch (error: Exception) {
-                val attempts = if (error is java.net.BindException) {
+                val failure = PxcBindFailure.classify(error)
+                val attempts = if (failure == PxcBindFailure.PORT_IN_USE) {
                     consecutiveBindFailures.incrementAndGet()
                 } else {
-                    consecutiveBindFailures.get()
+                    consecutiveBindFailures.set(0)
+                    0
                 }
                 log(
                     "[PXC] bind failed :$port on ${ip.hostAddress} " +
-                        "attempt=$attempts retry=${error.javaClass.simpleName}: " +
+                        "kind=$failure attempt=$attempts " +
+                        "retry=${error.javaClass.simpleName}: " +
                         (error.message ?: "no message"),
                 )
-                if (error is java.net.BindException) {
-                    lastBindFailurePort = port
-                    MiniState.setPxc("PXC 端口 $port 被占用，正在退避重试", Stage.ERROR)
-                    MiniState.update("PXC 端口 $port 被占用，正在检查占用方")
-                    PxcPortDiagnostics.describe(context, port).forEach { line -> log(line) }
+                when (failure) {
+                    PxcBindFailure.PORT_IN_USE -> {
+                        lastBindFailurePort = port
+                        MiniState.setPxc("PXC 端口 $port 被占用，正在检查占用方", Stage.ERROR)
+                        MiniState.update("PXC 端口 $port 被占用，正在检查占用方")
+                        PxcPortDiagnostics.describe(context, port).forEach { line -> log(line) }
+                    }
+                    PxcBindFailure.ADDRESS_UNAVAILABLE -> {
+                        lastBindFailurePort = null
+                        MiniState.setPxc("车机 Wi‑Fi 地址已失效，等待网络恢复", Stage.WAIT)
+                        MiniState.update("车机 Wi‑Fi 地址已失效，等待网络恢复")
+                        MotoWifi.invalidate(context, "PXC bind EADDRNOTAVAIL")
+                    }
+                    PxcBindFailure.OTHER -> {
+                        MiniState.setPxc("PXC 端口 $port 监听失败，正在重试", Stage.ERROR)
+                    }
                 }
                 closeBikeConnections()
                 throw error
@@ -187,6 +212,7 @@ class MotoLink(
                     }
                     clients += socket
                     live.incrementAndGet()
+                    MotoWifi.noteBikeConnected()
                     lastBikeAt = SystemClock.elapsedRealtime()
                     lastActivityAt = lastBikeAt
                     log("[PXC] bike connected :$port")
@@ -256,7 +282,7 @@ class MotoLink(
         PxcFrame(PxcFrame.CMD_MDNS_RESPOND, json.toByteArray()).write(socket.getOutputStream())
         val ack = PxcFrame.read(socket.getInputStream())
         socket.close()
-        ack?.cmd == PxcFrame.CMD_MDNS_RESPOND_ACK
+        PxcFrame.probeAccepted(ack)
     } catch (error: Exception) {
         log("[PXC] probe ${bike.hostAddress}:$PORT_PROBE ${error.javaClass.simpleName}")
         false
@@ -479,7 +505,14 @@ class MotoLink(
             114 -> {
                 lastPullAt = SystemClock.elapsedRealtime()
                 directPullSeen = true
-                val frame = pipeline.pollFrame(1_500)
+                var frame = pipeline.pollFrame(1_500)
+                var replayed = false
+                if (frame == null) {
+                    // The dashboard pulls one frame at a time. A rotation or sender restart
+                    // can leave a short gap; replay the last IDR so it does not tear down.
+                    frame = pipeline.replayFrame()
+                    replayed = frame != null
+                }
                 if (frame != null) {
                     val size = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
                         .putInt(0, frame.size).array()
@@ -489,8 +522,19 @@ class MotoLink(
                         out.flush()
                     }
                     frames++
-                    MiniState.update("正在投送 · ${frames} 帧")
-                    MiniState.setPxc("投送中 · ${frames} 帧", Stage.OK)
+                    val replayTotal = pipeline.directReplayCount
+                    val replaySuffix = if (replayTotal > 0) " · 兜底重放 $replayTotal" else ""
+                    MiniState.update("正在投送 · ${frames} 帧$replaySuffix")
+                    MiniState.setPxc("投送中 · ${frames} 帧$replaySuffix", Stage.OK)
+                    if (replayed && replayTotal != lastReplayLogged &&
+                        (replayTotal == 1L || replayTotal % 20L == 0L)
+                    ) {
+                        lastReplayLogged = replayTotal
+                        log(
+                            "[PXC] 断流兜底：重放上一关键帧 ${frame.size}B" +
+                                "（累计 $replayTotal 帧，等发送端恢复）",
+                        )
+                    }
                 }
             }
             else -> {
@@ -521,6 +565,12 @@ class MotoLink(
             val active = MotoWifi.network
             val activeCaps = active?.let(cm::getNetworkCapabilities)
             if (activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
+                // A reused system network may stay cached after it is gone. Clear it so
+                // MotoWifi drives a fresh request instead of parking on this state.
+                if (active != null) {
+                    MotoWifi.invalidate(context, "supervisor: Wi-Fi transport lost")
+                    continue
+                }
                 MiniState.setPxc("等待车机 Wi-Fi", Stage.WAIT)
                 continue
             }
@@ -530,11 +580,18 @@ class MotoLink(
                 ?.filterIsInstance<Inet4Address>()
                 ?.firstOrNull { !it.isLoopbackAddress }
             if (currentIp == null) {
-                rearm("Wi-Fi lost", 2_000L)
+                MotoWifi.invalidate(context, "supervisor: Wi-Fi IPv4 lost")
                 continue
             }
             if (localIp == null || currentIp.hostAddress != localIp?.hostAddress) {
                 rearm("Wi-Fi address changed", 500L)
+                continue
+            }
+            // A fresh Network object can reuse the same IPv4 after a SoftAP reboot. Rebind
+            // sockets that were attached to the previous Network instead of keeping a
+            // half-dead PXC endpoint.
+            if (network != active) {
+                rearm("Wi-Fi network object changed", 500L)
                 continue
             }
             val listenerClosed = synchronized(cycleLock) {
@@ -609,17 +666,28 @@ class MotoLink(
                     probe()
                 }
             } catch (error: Exception) {
-                log("[PXC] re-arm failed: ${error.javaClass.simpleName}: ${error.message}")
-                if (error is java.net.BindException) {
-                    val failedPort = lastBindFailurePort
-                    MiniState.setPxc(
-                        if (failedPort != null) {
-                            "PXC 端口 $failedPort 仍被占用，稍后重试"
-                        } else {
-                            "PXC 端口仍被占用，稍后重试"
-                        },
-                        Stage.ERROR,
-                    )
+                val failure = PxcBindFailure.classify(error)
+                log(
+                    "[PXC] re-arm failed kind=$failure: " +
+                        "${error.javaClass.simpleName}: ${error.message}",
+                )
+                when (failure) {
+                    PxcBindFailure.PORT_IN_USE -> {
+                        val failedPort = lastBindFailurePort
+                        MiniState.setPxc(
+                            if (failedPort != null) {
+                                "PXC 端口 $failedPort 仍被占用，稍后重试"
+                            } else {
+                                "PXC 端口仍被占用，稍后重试"
+                            },
+                            Stage.ERROR,
+                        )
+                    }
+                    PxcBindFailure.ADDRESS_UNAVAILABLE -> {
+                        MiniState.setPxc("车机 Wi‑Fi 地址已失效，等待网络恢复", Stage.WAIT)
+                        MotoWifi.invalidate(context, "re-arm bind EADDRNOTAVAIL")
+                    }
+                    PxcBindFailure.OTHER -> Unit
                 }
             } finally {
                 rearming.set(false)

@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.view.Surface
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
@@ -38,10 +39,24 @@ class MiniVideoPipeline(
     @Volatile private var directAwaitKeyframe = true
     @Volatile private var directParamSets: ByteArray? = null
 
+    // Latest complete IDR (with SPS/PPS when available) for gap replay. The bike pulls one
+    // frame at a time; a rotation or sender restart can leave several seconds with no new
+    // IDR, which the dashboard treats as a dead stream and tears down the session.
+    private val keyFrameReplay = KeyFrameReplayBuffer { SystemClock.elapsedRealtime() }
+
     val decoderInputSurface: Surface? get() = compositor.inputSurface
     val streamWidth: Int get() = sourceWidth
     val streamHeight: Int get() = sourceHeight
     val isDirectActive: Boolean get() = directActive
+    val directReplayCount: Long get() = keyFrameReplay.count
+    val directReplayActive: Boolean get() = keyFrameReplay.active()
+
+    companion object {
+        private const val KEY_FRAME_MAX_AGE_MS = 10_000L
+        private const val REPLAY_MIN_GAP_MS = 600L
+        const val STREAM_START_REPLAY_MS = 8_000L
+        const val PREVIEW_SWITCH_REPLAY_MS = 20_000L
+    }
 
     fun start() {
         if (running) return
@@ -266,23 +281,44 @@ class MiniVideoPipeline(
         if (length <= 0) return
         val normalized = H264Nal.normalize(data, length)
         H264Nal.paramSets(normalized, normalized.size)?.let { directParamSets = it }
-        if (!directActive) return
-
         val key = H264Nal.hasIdr(normalized, normalized.size)
+        var accessUnit = normalized
+        if (key) {
+            val sets = directParamSets
+            if (sets != null && !H264Nal.hasSps(accessUnit, accessUnit.size)) {
+                accessUnit = ByteArray(sets.size + accessUnit.size).also {
+                    sets.copyInto(it)
+                    accessUnit.copyInto(it, sets.size)
+                }
+            }
+            keyFrameReplay.cache(accessUnit, sourceWidth, sourceHeight)
+        }
+        if (!directActive) return
         if (directAwaitKeyframe && !key) return
         if (key) directAwaitKeyframe = false
 
-        var accessUnit = normalized
-        val sets = directParamSets
-        if (key && sets != null && !H264Nal.hasSps(accessUnit, accessUnit.size)) {
-            accessUnit = ByteArray(sets.size + accessUnit.size).also {
-                sets.copyInto(it)
-                accessUnit.copyInto(it, sets.size)
-            }
-        }
         if (!directFrames.offerLast(accessUnit)) {
             directFrames.pollFirst()
             directFrames.offerLast(accessUnit)
+        }
+    }
+
+    /** Open a bounded window in which a cached IDR can fill a pull with no fresh frame. */
+    fun armReplay(durationMs: Long, reason: String = "gap") {
+        keyFrameReplay.arm(durationMs)
+        log("[MINI] keyframe replay armed ${durationMs}ms ($reason)")
+    }
+
+    fun stopReplay() {
+        keyFrameReplay.stop()
+    }
+
+    /** Return a throttled cached IDR only inside an active replay window on the direct path. */
+    fun replayFrame(minGapMs: Long = REPLAY_MIN_GAP_MS): ByteArray? {
+        if (!directActive) return null
+        return keyFrameReplay.replay(minGapMs, KEY_FRAME_MAX_AGE_MS)?.also {
+            val snap = keyFrameReplay.snapshot()
+            log("[MINI] keyframe replay ${it.size}B from ${snap.width}x${snap.height}")
         }
     }
 
@@ -291,7 +327,12 @@ class MiniVideoPipeline(
         directFrames.clear()
         awaitKeyframe = true
         directAwaitKeyframe = true
+        armReplay(STREAM_START_REPLAY_MS, "bike data start")
         requestKeyframe("bike attached")
+    }
+
+    fun onPreviewSwitch() {
+        armReplay(PREVIEW_SWITCH_REPLAY_MS, "preview switch")
     }
 
     /** Direct produced no bike pull; switch to the normal encoder path immediately. */
@@ -500,6 +541,7 @@ class MiniVideoPipeline(
         running = false
         frames.clear()
         directFrames.clear()
+        keyFrameReplay.clear()
         try {
             compositor.release()
         } catch (_: Exception) {

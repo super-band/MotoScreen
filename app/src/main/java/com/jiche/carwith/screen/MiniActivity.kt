@@ -2754,11 +2754,13 @@ class MiniActivity : ComponentActivity() {
         val surface = Surface(texture)
         bikePreviewSurface = surface
         pipe.attachBikePreview(surface, width, height)
+        pipe.onPreviewSwitch()
         bikePreviewAttached = true
     }
 
     private fun detachBikePreview() {
         if (!bikePreviewAttached) return
+        MiniRuntime.pipeline?.onPreviewSwitch()
         runCatching { MiniRuntime.pipeline?.clearBikePreview() }
         runCatching { bikePreviewSurface?.release() }
         bikePreviewSurface = null

@@ -34,6 +34,24 @@ data class PxcFrame(val cmd: Int, val payload: ByteArray) {
     }
 
     companion object {
+        /**
+         * Probe ACK may be an empty legacy frame or a JSON body with an explicit status.
+         * Only an explicit failure rejects the dashboard; a malformed body is also rejected
+         * so a misrouted ACK cannot be mistaken for a ready MotoPlay service.
+         */
+        fun probeAccepted(frame: PxcFrame?): Boolean {
+            if (frame?.cmd != CMD_MDNS_RESPOND_ACK) return false
+            if (frame.payload.isEmpty()) return true
+            val body = frame.payload.toString(Charsets.UTF_8)
+            val value = PROBE_STATUS.find(body)?.groupValues?.getOrNull(1) ?: return false
+            return value.equals("true", ignoreCase = true) || value == "1"
+        }
+
+        private val PROBE_STATUS = Regex(
+            "\"status\"\\s*:\\s*(true|false|1|0)",
+            RegexOption.IGNORE_CASE,
+        )
+
         // Channel-selection cmds. First frame on a fresh ctrl socket selects which
         // PXC channel this connection belongs to. Server echoes back channelId+1 on accept.
         // Decoded from net.easyconn.carman.sdk_communication.PXCService.handleConnect().

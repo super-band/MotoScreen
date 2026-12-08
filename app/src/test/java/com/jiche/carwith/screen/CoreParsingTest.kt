@@ -88,4 +88,40 @@ class CoreParsingTest {
             AudioVolumeSettings().outputRoute == AudioOutputRoute.BIKE_BLUETOOTH,
         )
     }
+
+    @Test
+    fun probeAckNeedsExplicitSuccessWhenItHasAStatus() {
+        val ack = PxcFrame.CMD_MDNS_RESPOND_ACK
+        assertTrue(PxcFrame.probeAccepted(PxcFrame(ack, ByteArray(0))))
+        assertTrue(
+            PxcFrame.probeAccepted(
+                PxcFrame(ack, """{"status":true}""".toByteArray(Charsets.UTF_8)),
+            ),
+        )
+        assertTrue(
+            PxcFrame.probeAccepted(
+                PxcFrame(ack, """{"status":1}""".toByteArray(Charsets.UTF_8)),
+            ),
+        )
+        assertFalse(
+            PxcFrame.probeAccepted(
+                PxcFrame(ack, """{"status":false}""".toByteArray(Charsets.UTF_8)),
+            ),
+        )
+        assertFalse(
+            PxcFrame.probeAccepted(
+                PxcFrame(ack, """{"status":0}""".toByteArray(Charsets.UTF_8)),
+            ),
+        )
+        assertFalse(
+            PxcFrame.probeAccepted(
+                PxcFrame(ack, """{"ok":true}""".toByteArray(Charsets.UTF_8)),
+            ),
+        )
+        assertFalse(
+            PxcFrame.probeAccepted(
+                PxcFrame(PxcFrame.CMD_HEARTBEAT_ACK, ByteArray(0)),
+            ),
+        )
+    }
 }

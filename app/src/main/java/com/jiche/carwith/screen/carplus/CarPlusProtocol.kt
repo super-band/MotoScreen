@@ -133,21 +133,22 @@ internal object CarPlusProtocol {
                 text(7, "MOTO") +
                 text(8, display)
         }
+        fun field(value: String?): String = value ?: ""
         return text(1, "Android") +
-            text(2, android.os.Build.BOARD) +
-            text(3, android.os.Build.BOOTLOADER) +
-            text(4, android.os.Build.BRAND) +
-            text(5, android.os.Build.CPU_ABI) +
-            text(6, android.os.Build.CPU_ABI2) +
-            text(7, android.os.Build.DEVICE) +
-            text(8, android.os.Build.DISPLAY) +
-            text(9, android.os.Build.FINGERPRINT) +
-            text(10, android.os.Build.HARDWARE) +
-            text(11, android.os.Build.HOST) +
+            text(2, field(android.os.Build.BOARD)) +
+            text(3, field(android.os.Build.BOOTLOADER)) +
+            text(4, field(android.os.Build.BRAND)) +
+            text(5, field(android.os.Build.CPU_ABI)) +
+            text(6, field(android.os.Build.CPU_ABI2)) +
+            text(7, field(android.os.Build.DEVICE)) +
+            text(8, field(android.os.Build.DISPLAY)) +
+            text(9, field(android.os.Build.FINGERPRINT)) +
+            text(10, field(android.os.Build.HARDWARE)) +
+            text(11, field(android.os.Build.HOST)) +
             text(12, "carlocal") +
-            text(13, android.os.Build.MANUFACTURER) +
-            text(14, android.os.Build.MODEL) +
-            text(15, android.os.Build.PRODUCT)
+            text(13, field(android.os.Build.MANUFACTURER)) +
+            text(14, field(android.os.Build.MODEL)) +
+            text(15, field(android.os.Build.PRODUCT))
     }
 
     fun featureConfig(): ByteArray {

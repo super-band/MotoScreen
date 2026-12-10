@@ -2,6 +2,7 @@
 // CarLife HU-side wire protocol adapted from CarPToCarL (MIT, Copyright (c) 2026 lizhihua).
 package com.jiche.carwith.screen.carplus
 
+import com.jiche.carwith.screen.sender.CarLifeHostProfile
 import java.io.ByteArrayOutputStream
 
 /**

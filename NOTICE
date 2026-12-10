@@ -141,6 +141,14 @@ CarPlay/CarLife integration work provided useful product-design and
 protocol-research inspiration for this project:
 https://github.com/xmz28/CarWithin
 
+CarWith 4.1 handshake / deferred channels
+
+The CarWith 4.1 host profile, CMD-first version handshake, deferred
+VIDEO..DATA channel opening and attempt-generation isolation are adapted from
+CarWithin Android 1.1.0 (AGPL-3.0-only):
+https://github.com/xmz28/CarWithin
+Upstream CarLifeLink includes CarNine-derived code under Apache-2.0.
+
 --------------------------------------------------------------------------------
 MoreLife update checker (MIT)
 --------------------------------------------------------------------------------

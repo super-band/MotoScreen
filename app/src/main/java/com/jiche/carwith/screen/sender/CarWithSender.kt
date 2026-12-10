@@ -15,6 +15,7 @@ object CarWithSender : Sender {
     override val id = "carwith"
     override val displayName = "小米 CarWith"
     override val wirelessHint = "请在小米 CarWith 中进入「CarLife → 无线连接」"
+    override val hostProfile = CarLifeHostProfile.XIAOMI_41
 
     private const val PKG = "com.miui.carlink"
 
@@ -28,7 +29,9 @@ object CarWithSender : Sender {
     )
 
     /** 旧版本或部分固件里可能可用的无线连接页；失败后再走通用入口。 */
-    private val wirelessEntries = listOf(
+    internal val wirelessEntries = listOf(
+        // Verified on HyperOS/CarWith 4.0.23+: this is the exported wireless CarLife UI.
+        "com.miui.carlink.castfwk.usb.CarlifeAdbActivity",
         "com.carwith.launcher.settings.phone.carlife.CarLifeWirelessConnectActivity",
         "com.carwith.launcher.settings.phone.carlife.CarLifeWlanConnectActivity",
         "com.carwith.launcher.settings.phone.carlife.CarLifeConnectActivity",

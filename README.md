@@ -2,7 +2,7 @@
 
 把手机上的 CarLife 画面投送到 **CFMOTO CF450 系列摩托车 MotoPlay 仪表** 的 Android 应用。
 
-当前正式版：**1.0.30**
+当前正式版：**1.0.31**
 
 - 包名：`com.jiche.carwith.screen`
 - 作者：super-band

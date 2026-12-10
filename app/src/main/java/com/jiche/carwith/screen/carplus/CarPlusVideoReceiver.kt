@@ -11,6 +11,7 @@ import com.jiche.carwith.screen.ProcessNetworkBinding
 import com.jiche.carwith.screen.Stage
 import com.jiche.carwith.screen.aa.AaLog
 import com.jiche.carwith.screen.aa.VideoDecoder
+import com.jiche.carwith.screen.sender.CarLifeHostProfile
 import com.jiche.carwith.screen.sender.SenderRouter
 import java.io.DataInputStream
 import java.io.InputStream
@@ -22,6 +23,7 @@ import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import java.util.concurrent.TimeUnit
@@ -38,6 +40,7 @@ class CarPlusVideoReceiver(
     private val requestedWidth: Int = 1280,
     private val requestedHeight: Int = 720,
     private val requestedFps: Int = 30,
+    private val hostProfile: CarLifeHostProfile = CarLifeHostProfile.LEGACY,
     private val onVideoSize: (width: Int, height: Int) -> Unit = { _, _ -> },
     private val onVideoPacket: (ByteArray) -> Unit = {},
     private val onReady: () -> Unit = {},
@@ -52,10 +55,15 @@ class CarPlusVideoReceiver(
         private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
         private const val MAX_AUDIO_BYTES = 2 * 1024 * 1024
         private const val STARTUP_TIMEOUT_MS = 75_000L
+        private const val DEFERRED_CHANNEL_WAIT_MS = 2_000L
+        private const val DEFERRED_CHANNEL_RETRY_MS = 300L
     }
 
     private val running = AtomicBoolean(false)
     private val sessionDown = AtomicBoolean(false)
+    private val generation = AtomicInteger(0)
+    @Volatile private var activeProfile: CarLifeHostProfile = hostProfile
+    private var deferredFailures = 0
     private val sockets = ConcurrentHashMap<Int, Socket>()
     private val writeLock = Any()
     private val touchLock = ReentrantLock()
@@ -66,6 +74,8 @@ class CarPlusVideoReceiver(
     @Volatile private var touchWorker: Thread? = null
     @Volatile private var videoDead = false
     @Volatile private var versionMatched = false
+    @Volatile private var versionSent = false
+    @Volatile private var cmdLoopStartedForGeneration = -1
     @Volatile private var featureConfigAcked = false
     @Volatile private var starterScheduled = false
     @Volatile private var readyFired = false
@@ -136,9 +146,18 @@ class CarPlusVideoReceiver(
                     if (connectSession()) {
                         startupWarned = false
                         failures = 0
+                        deferredFailures = 0
                         waitForSession()
                     } else {
                         failures++
+                        if (activeProfile.defersChannels) {
+                            deferredFailures++
+                            if (deferredFailures >= 2) {
+                                activeProfile = CarLifeHostProfile.LEGACY
+                                deferredFailures = 0
+                                log("[CAR+] CarWith 4.1 failed twice — falling back to 3.0 for this process")
+                            }
+                        }
                         val now = SystemClock.elapsedRealtime()
                         if (SenderRouter.detect(context) != null &&
                             now - lastSenderLaunchAt >= 12_000L &&
@@ -298,18 +317,20 @@ class CarPlusVideoReceiver(
                 (event.actionCode and 0xff) == 2)
 
     private fun connectSession(): Boolean {
-        closeSession()
+        abandonAttempt()
         sessionDown.set(false)
-        versionMatched = false
-        featureConfigAcked = false
-        starterScheduled = false
-        readyFired = false
-        swapRetryDone = false
-        unknownCommands.clear()
-        videoDead = false
+        val gen = generation.get()
         val addrs = senderAddresses()
-        log("[CAR+] probing CarLife sender ports on ${addrs.joinToString("/")} …")
+        log(
+            "[CAR+] probing CarLife sender ports on ${addrs.joinToString("/")} " +
+                "profile=${activeProfile.id}/${activeProfile.versionLabel} " +
+                "deferred=${activeProfile.defersChannels} …",
+        )
         MiniState.setCar("正在寻找 CarLife 发送端", Stage.WAIT)
+
+        if (activeProfile.defersChannels) {
+            return connectDeferred(addrs, gen)
+        }
 
         val probeBudget = CarLifeProbeBudget(DISCOVERY_TIMEOUT_MS) {
             SystemClock.elapsedRealtime()
@@ -345,41 +366,149 @@ class CarPlusVideoReceiver(
         senderRelaunchAttempts = 0
         log("[CAR+] connected to CarLife sender engine")
         MiniState.setCar("CarLife 发送端已连接，正在握手", Stage.WAIT)
-
-        thread(name = "carplus-cmd", isDaemon = true) {
-            readCommands(cmd.getInputStream())
-        }
-        sockets[CarPlusProtocol.PORT_VIDEO]?.let { video ->
-            thread(name = "carplus-video", isDaemon = true) {
-                readVideo(video)
-            }
-        }
-        videoDead = sockets[CarPlusProtocol.PORT_VIDEO] == null
-        sockets[CarPlusProtocol.PORT_MEDIA]?.let { media ->
-            thread(name = "carplus-audio-media", isDaemon = true) { drainAudio(media, "media") }
-        }
-        sockets[CarPlusProtocol.PORT_TTS]?.let { tts ->
-            thread(name = "carplus-audio-tts", isDaemon = true) { drainAudio(tts, "tts") }
-        }
-        thread(name = "carplus-heartbeat", isDaemon = true) { heartbeatLoop() }
-        thread(name = "carplus-video-watch", isDaemon = true) { videoWatchdog() }
-        thread(name = "carplus-touch-watch", isDaemon = true) { touchWatchdog() }
-        thread(name = "carplus-audio-watch", isDaemon = true) { audioWatchdog() }
+        startChannelThreads(gen)
 
         val deadline = SystemClock.elapsedRealtime() + VERSION_TIMEOUT_MS
-        while (running.get() && !sessionDown.get() && !versionMatched &&
-            SystemClock.elapsedRealtime() < deadline
-        ) {
-            send(CarPlusProtocol.HU_PROTOCOL_VERSION, CarPlusProtocol.version())
+        while (isCurrent(gen) && !versionMatched && SystemClock.elapsedRealtime() < deadline) {
+            send(CarPlusProtocol.HU_PROTOCOL_VERSION, CarPlusProtocol.version(activeProfile))
             Thread.sleep(1_200)
         }
         if (!versionMatched) {
-            log("[CAR+] version negotiation timed out")
+            log("[CAR+] version negotiation timed out (${activeProfile.versionLabel})")
             return false
         }
-        log("[CAR+] CarLife protocol 3.0 matched")
+        log("[CAR+] CarLife protocol ${activeProfile.versionLabel} matched")
         MiniState.setCar("CarLife 协议已匹配", Stage.WAIT)
         return true
+    }
+
+    /**
+     * CarWith 4.1 only exposes CMD until it has received the HU version. Open CMD,
+     * negotiate once, then open VIDEO..DATA with a bounded wait per channel.
+     */
+    private fun connectDeferred(addrs: List<String>, gen: Int): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + DISCOVERY_TIMEOUT_MS
+        val cmd = connectPort(addrs, CarPlusProtocol.PORT_CMD, deadline, CONNECT_TIMEOUT_MS)
+        if (cmd == null) {
+            log("[CAR+] deferred CMD not found")
+            return false
+        }
+        sockets[CarPlusProtocol.PORT_CMD] = cmd.first
+        senderAddr = cmd.second
+        cmdOut = cmd.first.getOutputStream()
+        everConnected = true
+        senderRelaunchAttempts = 0
+        log("[CAR+] CMD connected at ${cmd.second}:${CarPlusProtocol.PORT_CMD}")
+        MiniState.setCar("CarLife CMD 已连接，发送版本协商", Stage.WAIT)
+        startCmdReader(gen)
+        sendVersionOnce(gen)
+        if (!openRemainingDeferred(addrs, deadline, gen)) {
+            abandonAttempt()
+            return false
+        }
+        startChannelThreads(gen)
+        return waitForVersionMatch(gen, deadline)
+    }
+
+    private fun startCmdReader(gen: Int) {
+        if (cmdLoopStartedForGeneration == gen) return
+        val cmd = sockets[CarPlusProtocol.PORT_CMD] ?: return
+        cmdLoopStartedForGeneration = gen
+        thread(name = "carplus-cmd", isDaemon = true) {
+            readCommands(cmd.getInputStream(), gen)
+        }
+    }
+
+    private fun startChannelThreads(gen: Int) {
+        startCmdReader(gen)
+        sockets[CarPlusProtocol.PORT_VIDEO]?.let { video ->
+            thread(name = "carplus-video", isDaemon = true) { readVideo(video, gen) }
+        }
+        videoDead = sockets[CarPlusProtocol.PORT_VIDEO] == null
+        sockets[CarPlusProtocol.PORT_MEDIA]?.let { media ->
+            thread(name = "carplus-audio-media", isDaemon = true) { drainAudio(media, "media", gen) }
+        }
+        sockets[CarPlusProtocol.PORT_TTS]?.let { tts ->
+            thread(name = "carplus-audio-tts", isDaemon = true) { drainAudio(tts, "tts", gen) }
+        }
+        thread(name = "carplus-heartbeat", isDaemon = true) { heartbeatLoop(gen) }
+        thread(name = "carplus-video-watch", isDaemon = true) { videoWatchdog(gen) }
+        thread(name = "carplus-touch-watch", isDaemon = true) { touchWatchdog(gen) }
+        thread(name = "carplus-audio-watch", isDaemon = true) { audioWatchdog(gen) }
+    }
+
+    private fun sendVersionOnce(gen: Int) {
+        if (versionSent || !isCurrent(gen)) return
+        versionSent = true
+        log("[CAR+] sending CarLife protocol ${activeProfile.versionLabel} (once)")
+        send(CarPlusProtocol.HU_PROTOCOL_VERSION, CarPlusProtocol.version(activeProfile))
+    }
+
+    private fun openRemainingDeferred(addrs: List<String>, deadline: Long, gen: Int): Boolean {
+        val ports = listOf(
+            CarPlusProtocol.PORT_VIDEO,
+            CarPlusProtocol.PORT_MEDIA,
+            CarPlusProtocol.PORT_TTS,
+            CarPlusProtocol.PORT_VR,
+            CarPlusProtocol.PORT_TOUCH,
+            CarPlusProtocol.PORT_DATA,
+        )
+        for (port in ports) {
+            val channelDeadline = minOf(deadline, SystemClock.elapsedRealtime() + DEFERRED_CHANNEL_WAIT_MS)
+            var socket: Socket? = null
+            while (isCurrent(gen) && SystemClock.elapsedRealtime() < channelDeadline) {
+                val remaining = (channelDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+                val timeout = minOf(CONNECT_TIMEOUT_MS.toLong(), remaining).toInt()
+                socket = try {
+                    connectPort(addrs, port, channelDeadline, timeout)?.first
+                } catch (_: Exception) {
+                    null
+                }
+                if (socket != null) break
+                Thread.sleep(DEFERRED_CHANNEL_RETRY_MS)
+            }
+            if (!isCurrent(gen)) return false
+            if (socket == null) {
+                log("[CAR+] deferred channel :$port not open after ${DEFERRED_CHANNEL_WAIT_MS}ms")
+                MiniState.setCar("等待手机开放 CarLife 通道 :$port 超时", Stage.WAIT)
+                return false
+            }
+            sockets[port] = socket
+            if (port == CarPlusProtocol.PORT_TOUCH) touchOut = socket.getOutputStream()
+            log("[CAR+] deferred channel :$port open")
+        }
+        return true
+    }
+
+    private fun waitForVersionMatch(gen: Int, deadline: Long): Boolean {
+        while (isCurrent(gen) && !versionMatched && SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(100)
+        }
+        if (!versionMatched) {
+            log("[CAR+] version negotiation timed out (${activeProfile.versionLabel})")
+            return false
+        }
+        log("[CAR+] CarLife protocol ${activeProfile.versionLabel} matched")
+        MiniState.setCar("CarLife 协议已匹配", Stage.WAIT)
+        return true
+    }
+
+    private fun connectPort(
+        addrs: List<String>,
+        port: Int,
+        deadline: Long,
+        perTryMs: Int,
+    ): Pair<Socket, String>? {
+        for (addr in addrs) {
+            val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            if (remaining <= 0L) return null
+            val timeout = minOf(perTryMs.toLong(), remaining).toInt()
+            try {
+                return connectSender(addr, port, timeout) to addr
+            } catch (_: Exception) {
+            }
+        }
+        return null
     }
 
     private fun waitForSession() {
@@ -390,10 +519,10 @@ class CarPlusVideoReceiver(
         onSessionEnded()
     }
 
-    private fun readCommands(input: InputStream) {
+    private fun readCommands(input: InputStream, gen: Int) {
         val data = DataInputStream(input)
         try {
-            while (running.get() && !sessionDown.get()) {
+            while (isCurrent(gen)) {
                 val header = ByteArray(8)
                 data.readFully(header)
                 val length = ((header[0].toInt() and 0xff) shl 8) or (header[1].toInt() and 0xff)
@@ -401,18 +530,25 @@ class CarPlusVideoReceiver(
                 if (length < 0 || length > MAX_FRAME_BYTES) throw IllegalStateException("bad command length $length")
                 val payload = ByteArray(length)
                 if (length > 0) data.readFully(payload)
-                handleCommand(type, payload)
+                handleCommand(type, payload, gen)
             }
         } catch (error: Exception) {
-            if (running.get() && !sessionDown.get()) log("[CAR+] control channel closed: ${error.message}")
+            if (isCurrent(gen)) log("[CAR+] control channel closed: ${error.message}")
         } finally {
-            sessionDown.set(true)
+            if (isCurrent(gen)) sessionDown.set(true)
         }
     }
 
-    private fun handleCommand(type: Int, payload: ByteArray) {
+    private fun handleCommand(type: Int, payload: ByteArray, gen: Int) {
+        if (!isCurrent(gen)) return
         when (type) {
             CarPlusProtocol.MD_VERSION_MATCH -> {
+                val matched = CarPlusProtocol.readVarints(payload)[1]
+                if (matched != null && matched != 1L) {
+                    log("[CAR+] version response rejected: ${matched} (${activeProfile.versionLabel})")
+                    abandonAttempt()
+                    return
+                }
                 versionMatched = true
                 send(CarPlusProtocol.HU_STATISTICS, CarPlusProtocol.statistics())
             }
@@ -428,7 +564,10 @@ class CarPlusVideoReceiver(
                 )
                 send(
                     CarPlusProtocol.HU_INFO,
-                    CarPlusProtocol.headUnitInfo("${requestedWidth}x$requestedHeight"),
+                    CarPlusProtocol.headUnitInfo(
+                        "${requestedWidth}x$requestedHeight",
+                        activeProfile,
+                    ),
                 )
                 log("[CAR+] HU_INFO reply display=\"${requestedWidth}x$requestedHeight\" (field 8)")
                 scheduleFeatureAndEncoder()
@@ -552,10 +691,10 @@ class CarPlusVideoReceiver(
         send(CarPlusProtocol.VIDEO_ENC_START, ByteArray(0))
     }
 
-    private fun readVideo(socket: Socket) {
+    private fun readVideo(socket: Socket, gen: Int) {
         val data = DataInputStream(socket.getInputStream())
         try {
-            while (running.get() && !sessionDown.get()) {
+            while (isCurrent(gen)) {
                 val header = ByteArray(12)
                 data.readFully(header)
                 val length = readU32(header, 0)
@@ -572,19 +711,19 @@ class CarPlusVideoReceiver(
                 }
             }
         } catch (error: Exception) {
-            if (running.get() && !sessionDown.get()) log("[CAR+] video channel closed: ${error.message}")
+            if (isCurrent(gen)) log("[CAR+] video channel closed: ${error.message}")
         } finally {
-            if (sockets[CarPlusProtocol.PORT_VIDEO] === socket) videoDead = true
+            if (isCurrent(gen) && sockets[CarPlusProtocol.PORT_VIDEO] === socket) videoDead = true
         }
     }
 
-    private fun drainAudio(socket: Socket, label: String) {
+    private fun drainAudio(socket: Socket, label: String, gen: Int) {
         val data = DataInputStream(socket.getInputStream())
         val isTts = label == "tts"
         var sampleRate = if (isTts) 16_000 else 48_000
         var channels = if (isTts) 1 else 2
         try {
-            while (running.get() && !sessionDown.get()) {
+            while (isCurrent(gen)) {
                 val header = ByteArray(12)
                 data.readFully(header)
                 val length = readU32(header, 0)
@@ -603,8 +742,8 @@ class CarPlusVideoReceiver(
                 }
             }
         } catch (error: Exception) {
-            if (running.get() && !sessionDown.get()) log("[CAR+] $label audio channel closed: ${error.message}")
-            if (running.get() && !sessionDown.get()) {
+            if (isCurrent(gen)) log("[CAR+] $label audio channel closed: ${error.message}")
+            if (isCurrent(gen)) {
                 MiniState.setAudio("$label 音频中断，正在重连", Stage.ERROR)
             }
         } finally {
@@ -642,8 +781,8 @@ class CarPlusVideoReceiver(
         return Triple(sampleRate, channelConfig, sampleFormat)
     }
 
-    private fun videoWatchdog() {
-        while (running.get() && !sessionDown.get()) {
+    private fun videoWatchdog(gen: Int) {
+        while (isCurrent(gen)) {
             Thread.sleep(2_000)
             val now = SystemClock.elapsedRealtime()
             if (versionMatched && lastFrameAt > 0 && now - lastFrameAt > 12_000 &&
@@ -660,7 +799,7 @@ class CarPlusVideoReceiver(
             try {
                 val socket = connectAny(CarPlusProtocol.PORT_VIDEO)
                 sockets[CarPlusProtocol.PORT_VIDEO] = socket
-                thread(name = "carplus-video", isDaemon = true) { readVideo(socket) }
+                thread(name = "carplus-video", isDaemon = true) { readVideo(socket, gen) }
                 log("[CAR+] video channel reconnected")
                 sendEncoderInit()
             } catch (error: Exception) {
@@ -670,15 +809,15 @@ class CarPlusVideoReceiver(
         }
     }
 
-    private fun audioWatchdog() {
-        while (running.get() && !sessionDown.get()) {
-            ensureAudioChannel(CarPlusProtocol.PORT_MEDIA, "media")
-            ensureAudioChannel(CarPlusProtocol.PORT_TTS, "tts")
+    private fun audioWatchdog(gen: Int) {
+        while (isCurrent(gen)) {
+            ensureAudioChannel(CarPlusProtocol.PORT_MEDIA, "media", gen)
+            ensureAudioChannel(CarPlusProtocol.PORT_TTS, "tts", gen)
             Thread.sleep(2_000)
         }
     }
 
-    private fun ensureAudioChannel(port: Int, label: String) {
+    private fun ensureAudioChannel(port: Int, label: String, gen: Int) {
         val current = sockets[port]
         if (current != null && !current.isClosed) return
         runCatching { current?.close() }
@@ -686,7 +825,7 @@ class CarPlusVideoReceiver(
             val socket = connectAny(port)
             sockets[port] = socket
             thread(name = "carplus-audio-$label", isDaemon = true) {
-                drainAudio(socket, label)
+                drainAudio(socket, label, gen)
             }
             log("[CAR+] $label audio channel connected :$port")
             MiniState.setAudio("$label 音频通道已连接", Stage.WAIT)
@@ -696,8 +835,8 @@ class CarPlusVideoReceiver(
     }
 
     /** Car+ may expose 9340 only after its encoder/session becomes ready. */
-    private fun touchWatchdog() {
-        while (running.get() && !sessionDown.get()) {
+    private fun touchWatchdog(gen: Int) {
+        while (isCurrent(gen)) {
             if (touchOut == null) {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastTouchProbeAt >= 1_000L) {
@@ -764,9 +903,9 @@ class CarPlusVideoReceiver(
         }
     }
 
-    private fun heartbeatLoop() {
+    private fun heartbeatLoop(gen: Int) {
         try {
-            while (running.get() && !sessionDown.get()) {
+            while (isCurrent(gen)) {
                 Thread.sleep(1_000)
                 send(CarPlusProtocol.HEARTBEAT, ByteArray(0))
             }
@@ -788,8 +927,34 @@ class CarPlusVideoReceiver(
         }
     }
 
+    private fun isCurrent(gen: Int): Boolean =
+        running.get() && !sessionDown.get() && generation.get() == gen
+
+    /** A failed attempt must not end the whole session; readers exit via generation. */
+    private fun abandonAttempt() {
+        generation.incrementAndGet()
+        closeSockets()
+        versionSent = false
+        versionMatched = false
+        featureConfigAcked = false
+        starterScheduled = false
+        readyFired = false
+        swapRetryDone = false
+        cmdLoopStartedForGeneration = -1
+        unknownCommands.clear()
+        videoDead = false
+        touchMissLogged = false
+        lastFrameAt = 0L
+        lastFrameNudgeAt = 0L
+    }
+
     private fun closeSession() {
+        generation.incrementAndGet()
         sessionDown.set(true)
+        closeSockets()
+    }
+
+    private fun closeSockets() {
         cmdOut = null
         touchOut = null
         touchLock.withLock {

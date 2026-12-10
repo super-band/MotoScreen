@@ -96,10 +96,14 @@ internal object CarPlusProtocol {
     }
 
     /**
-     * Protocol 3.0 is intentional. Newer CarLife builds interpret 4.0 as the
-     * encrypted vehicle-certificate profile, which never reaches plaintext video.
+     * The profile decides the wire version. Legacy senders stay on 3.0; CarWith
+     * 4.1 negotiates 4.1 and defers VIDEO..DATA until this frame is received.
      */
-    fun version(): ByteArray = varint(1, 3) + varint(2, 0)
+    fun version(profile: com.jiche.carwith.screen.sender.CarLifeHostProfile): ByteArray =
+        varint(1, profile.protocolMajor) + varint(2, profile.protocolMinor)
+
+    /** Legacy 3.0 handshake, retained for callers and tests outside the profile path. */
+    fun version(): ByteArray = version(com.jiche.carwith.screen.sender.CarLifeHostProfile.LEGACY)
 
     fun statistics(): ByteArray =
         text(1, "12345678") +
@@ -108,15 +112,42 @@ internal object CarPlusProtocol {
             text(4, "20029999")
 
     /** The first eight CarlifeDeviceInfo fields are sufficient for the legacy HU path. */
-    fun headUnitInfo(display: String): ByteArray =
-        text(1, "Android") +
-            text(2, "sm8750") +
-            text(3, "unknown") +
-            text(4, "OPPO") +
-            text(5, "arm64-v8a") +
-            text(6, "arm64-v8a") +
-            text(7, "MOTO") +
-            text(8, display)
+    fun headUnitInfo(display: String): ByteArray = headUnitInfo(display, CarLifeHostProfile.LEGACY)
+
+    /**
+     * CarWith reads the official CarlifeDeviceInfo field numbers. Legacy senders keep
+     * the older simplified layout so their verified behavior does not change.
+     */
+    fun headUnitInfo(
+        display: String,
+        profile: com.jiche.carwith.screen.sender.CarLifeHostProfile,
+    ): ByteArray {
+        if (!profile.officialDeviceInfo) {
+            return text(1, "Android") +
+                text(2, "sm8750") +
+                text(3, "unknown") +
+                text(4, "OPPO") +
+                text(5, "arm64-v8a") +
+                text(6, "arm64-v8a") +
+                text(7, "MOTO") +
+                text(8, display)
+        }
+        return text(1, "Android") +
+            text(2, android.os.Build.BOARD) +
+            text(3, android.os.Build.BOOTLOADER) +
+            text(4, android.os.Build.BRAND) +
+            text(5, android.os.Build.CPU_ABI) +
+            text(6, android.os.Build.CPU_ABI2) +
+            text(7, android.os.Build.DEVICE) +
+            text(8, android.os.Build.DISPLAY) +
+            text(9, android.os.Build.FINGERPRINT) +
+            text(10, android.os.Build.HARDWARE) +
+            text(11, android.os.Build.HOST) +
+            text(12, "carlocal") +
+            text(13, android.os.Build.MANUFACTURER) +
+            text(14, android.os.Build.MODEL) +
+            text(15, android.os.Build.PRODUCT)
+    }
 
     fun featureConfig(): ByteArray {
         val items = listOf(

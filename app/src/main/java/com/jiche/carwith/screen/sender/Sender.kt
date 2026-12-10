@@ -22,6 +22,9 @@ interface Sender {
     /** How to turn on wireless car mode inside this sender app. */
     val wirelessHint: String
 
+    /** Protocol traits; non-CarWith senders keep the existing 3.0 behavior. */
+    val hostProfile: CarLifeHostProfile get() = CarLifeHostProfile.LEGACY
+
     /** True when at least one candidate package is installed and visible. */
     fun isInstalled(context: Context): Boolean
 

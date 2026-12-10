@@ -16,11 +16,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.WindowManager
 import com.jiche.carwith.screen.carplus.CarPlusVideoReceiver
+import com.jiche.carwith.screen.sender.CarLifeHostProfile
 import com.jiche.carwith.screen.sender.SenderRouter
 
 class CarPlusBridgeService : Service() {
     private var pipeline: MiniVideoPipeline? = null
     private var receiver: CarPlusVideoReceiver? = null
+    @Volatile private var receiverHostProfile: CarLifeHostProfile = CarLifeHostProfile.LEGACY
     private var motoLink: MotoLink? = null
     private var audioPlayer: MotoAudioPlayer? = null
     private var bluetoothKeeper: BluetoothA2dpKeeper? = null
@@ -166,6 +168,13 @@ class CarPlusBridgeService : Service() {
         MiniState.serviceActive = true
         MiniState.update("正在启动 CarLife 接收")
         // 发送端检测与拉起统一走 SenderRouter（小米 CarWith 优先，百度 CarLife+ / OPPO Car+ 兜底）。
+        val sender = SenderRouter.detect(applicationContext)
+        receiverHostProfile = sender?.hostProfile ?: CarLifeHostProfile.LEGACY
+        MiniState.log(
+            "[SENDER] protocol profile=${receiverHostProfile.id} " +
+                "version=${receiverHostProfile.versionLabel} " +
+                "deferredChannels=${receiverHostProfile.defersChannels}",
+        )
         val senderLaunched = SenderRouter.launch(applicationContext, MiniState::log, force = false)
         if (!senderLaunched) {
             // 发送端未安装/拉起失败时不要启动接收循环，否则只会无限探测端口
@@ -219,6 +228,7 @@ class CarPlusBridgeService : Service() {
             requestedWidth = source.width,
             requestedHeight = source.height,
             requestedFps = 30,
+            hostProfile = receiverHostProfile,
             onVideoSize = { w, h ->
                 MiniState.log("[MINI] CarLife stream ${w}x$h")
                 pipeline?.updateSourceSize(w, h)

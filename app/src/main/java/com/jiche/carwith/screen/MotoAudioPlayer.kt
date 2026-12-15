@@ -25,6 +25,8 @@ class MotoAudioPlayer(
     private val audioLock = Any()
     private var media: AudioTrack? = null
     private var tts: AudioTrack? = null
+    private var mediaOut: AudioTrackOutput? = null
+    private var ttsOut: AudioTrackOutput? = null
     private var mediaRate = 0
     private var mediaChannels = 0
     private var ttsRate = 0
@@ -70,8 +72,9 @@ class MotoAudioPlayer(
             try {
                 if (isTts) {
                     ensureTtsLocked(sampleRate, channels, device)
-                    val written = tts?.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) ?: 0
-                    if (written > 0) {
+                    val out = ttsOut
+                    if (out != null && !out.isClosed) {
+                        out.send(pcm)
                         MiniState.setAudio(
                             "${routeLabel()} · 导航播报 · ${sampleRate / 1000} kHz",
                             Stage.OK,
@@ -80,8 +83,9 @@ class MotoAudioPlayer(
                     }
                 } else {
                     ensureMediaLocked(sampleRate, channels, device)
-                    val written = media?.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) ?: 0
-                    if (written > 0) {
+                    val out = mediaOut
+                    if (out != null && !out.isClosed) {
+                        out.send(pcm)
                         MiniState.setAudio(
                             "${routeLabel()} · 媒体音频 · ${sampleRate / 1000} kHz",
                             Stage.OK,
@@ -89,49 +93,59 @@ class MotoAudioPlayer(
                     }
                 }
             } catch (error: Exception) {
-                log("[AUDIO] PCM write failed: ${error.javaClass.simpleName}: ${error.message}")
+                log("[AUDIO] PCM queue failed: ${error.javaClass.simpleName}: ${error.message}")
                 MiniState.setAudio("音频输出异常，正在恢复", Stage.ERROR)
-                if (isTts) {
-                    runCatching { tts?.release() }
-                    tts = null
-                    ttsRate = 0
-                    ttsChannels = 0
-                } else {
-                    runCatching { media?.release() }
-                    media = null
-                    mediaRate = 0
-                    mediaChannels = 0
-                }
+                if (isTts) closeTtsLocked() else closeMediaLocked()
             }
         }
     }
 
     private fun ensureMediaLocked(rate: Int, channels: Int, device: AudioDeviceInfo?) {
-        if (media != null && mediaRate == rate && mediaChannels == channels) return
-        runCatching { media?.release() }
+        if (mediaOut?.isClosed == false && mediaRate == rate && mediaChannels == channels) return
+        closeMediaLocked()
         mediaRate = rate
         mediaChannels = channels
-        media = create(rate, channels, AudioAttributes.USAGE_MEDIA, AudioAttributes.CONTENT_TYPE_MUSIC, device)
+        val created = create(rate, channels, AudioAttributes.USAGE_MEDIA, AudioAttributes.CONTENT_TYPE_MUSIC, device)
+        media = created?.first
+        if (created != null) {
+            mediaOut = AudioTrackOutput(
+                AudioTrackSink(created.first),
+                rate * channels * 2,
+                created.second,
+                log,
+                "moto-audio-media",
+            )
+        }
         applyMediaVolume()
         log("[AUDIO] media ${rate}Hz ${channels}ch via ${routeLabel()}")
-        if (media == null) MiniState.setAudio("${routeLabel()} · 媒体输出不可用", Stage.ERROR)
+        if (mediaOut == null) MiniState.setAudio("${routeLabel()} · 媒体输出不可用", Stage.ERROR)
     }
 
     private fun ensureTtsLocked(rate: Int, channels: Int, device: AudioDeviceInfo?) {
-        if (tts != null && ttsRate == rate && ttsChannels == channels) return
-        runCatching { tts?.release() }
+        if (ttsOut?.isClosed == false && ttsRate == rate && ttsChannels == channels) return
+        closeTtsLocked()
         ttsRate = rate
         ttsChannels = channels
-        tts = create(
+        val created = create(
             rate,
             channels,
             AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
             AudioAttributes.CONTENT_TYPE_SPEECH,
             device,
         )
+        tts = created?.first
+        if (created != null) {
+            ttsOut = AudioTrackOutput(
+                AudioTrackSink(created.first),
+                rate * channels * 2,
+                created.second,
+                log,
+                "moto-audio-tts",
+            )
+        }
         applyNavigationVolume()
         log("[AUDIO] navigation ${rate}Hz ${channels}ch via ${routeLabel()}")
-        if (tts == null) MiniState.setAudio("${routeLabel()} · 导航输出不可用", Stage.ERROR)
+        if (ttsOut == null) MiniState.setAudio("${routeLabel()} · 导航输出不可用", Stage.ERROR)
     }
 
     private fun create(
@@ -140,13 +154,15 @@ class MotoAudioPlayer(
         usage: Int,
         contentType: Int,
         device: AudioDeviceInfo?,
-    ): AudioTrack? {
+    ): Pair<AudioTrack, Int>? {
         val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         val min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) {
             log("[AUDIO] unsupported ${rate}Hz ${channels}ch")
             return null
         }
+        val bytesPerSecond = rate * channels * 2
+        val targetBuffer = maxOf(min * 3, bytesPerSecond / 2)
         return runCatching {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -165,9 +181,12 @@ class MotoAudioPlayer(
                         .setChannelMask(mask)
                         .build(),
                 )
-                .setBufferSizeInBytes(min * 4)
+                .setBufferSizeInBytes(targetBuffer)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                runCatching { track.setStartThresholdInFrames(1) }
+            }
             if (device != null) {
                 if (!track.setPreferredDevice(device)) {
                     if (effectiveRoute() == AudioOutputRoute.PHONE) {
@@ -181,8 +200,7 @@ class MotoAudioPlayer(
                     }
                 }
             }
-            track.play()
-            track
+            track to targetBuffer
         }.onFailure {
             log("[AUDIO] AudioTrack ${rate}Hz ${channels}ch failed: ${it.message}")
         }.getOrNull()
@@ -199,7 +217,7 @@ class MotoAudioPlayer(
             applyRouteLocked(device)
             applyNavigationVolume()
             applyMediaVolume()
-            if (media == null && tts == null) {
+            if (mediaOut == null && ttsOut == null) {
                 MiniState.setAudio("${routeLabel()} · 等待音频", Stage.WAIT)
             }
         }
@@ -244,16 +262,16 @@ class MotoAudioPlayer(
             return
         }
         activeRouteId = routeId
-        media?.let { track ->
-            if (!track.setPreferredDevice(device)) {
+        mediaOut?.let { out ->
+            if (!out.route(device)) {
                 log("[AUDIO] media route rejected: ${routeLabel()}")
                 releaseTracksLocked()
                 publishRouteUnavailable()
                 return
             }
         }
-        tts?.let { track ->
-            if (!track.setPreferredDevice(device)) {
+        ttsOut?.let { out ->
+            if (!out.route(device)) {
                 log("[AUDIO] navigation route rejected: ${routeLabel()}")
                 releaseTracksLocked()
                 publishRouteUnavailable()
@@ -324,21 +342,48 @@ class MotoAudioPlayer(
         media?.setVolume(settings.mediaGain)
     }
 
+    private fun closeMediaLocked() {
+        mediaOut?.close()
+        mediaOut = null
+        media = null
+        mediaRate = 0
+        mediaChannels = 0
+    }
+
+    private fun closeTtsLocked() {
+        ttsOut?.close()
+        ttsOut = null
+        tts = null
+        ttsRate = 0
+        ttsChannels = 0
+    }
+
+    /** Navigation end: drain the queued tail before releasing the TTS track. */
+    fun endPrompt(isTts: Boolean) {
+        if (!isTts) return
+        synchronized(audioLock) {
+            ttsOut?.finish()
+            ttsOut = null
+            tts = null
+            ttsRate = 0
+            ttsChannels = 0
+        }
+    }
+
+    /** Explicit stop: cut both outputs immediately, without waiting for queued frames. */
+    fun pause() {
+        synchronized(audioLock) {
+            closeMediaLocked()
+            closeTtsLocked()
+            activeRouteId = -1
+        }
+    }
+
     private fun releaseTracksLocked() {
         lastRestore?.let(main::removeCallbacks)
         lastRestore = null
-        runCatching { media?.pause() }
-        runCatching { media?.flush() }
-        runCatching { media?.release() }
-        runCatching { tts?.pause() }
-        runCatching { tts?.flush() }
-        runCatching { tts?.release() }
-        media = null
-        tts = null
-        mediaRate = 0
-        mediaChannels = 0
-        ttsRate = 0
-        ttsChannels = 0
+        closeMediaLocked()
+        closeTtsLocked()
         activeRouteId = -1
     }
 

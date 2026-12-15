@@ -43,6 +43,7 @@ class MotoLink(
     private val cycleLock = Any()
     private val rearming = java.util.concurrent.atomic.AtomicBoolean(false)
     private val consecutiveBindFailures = java.util.concurrent.atomic.AtomicInteger(0)
+    private val recovery = TransportRecovery()
     private val unknownCtrlCmds = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     private val unknownMediaCmds = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     @Volatile private var network: Network? = null
@@ -66,6 +67,7 @@ class MotoLink(
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        recovery.reset()
         thread(name = "moto-link-start", isDaemon = true) {
             try {
                 if (!bindActiveBikeNetwork()) {
@@ -335,7 +337,9 @@ class MotoLink(
                 PxcFrame.CMD_CHECK_SN -> replyCheckSn(frame, out)
                 PxcFrame.CMD_QUERY_SPEED -> PxcFrame(PxcFrame.CMD_QUERY_SPEED_RLY, ByteArray(0)).write(out)
                 PxcFrame.CMD_HEARTBEAT -> PxcFrame(PxcFrame.CMD_HEARTBEAT_ACK, ByteArray(0)).write(out)
-                PxcFrame.CMD_HEARTBEAT_ACK -> Unit
+                PxcFrame.CMD_HEARTBEAT_ACK -> {
+                    recovery.acknowledged(SystemClock.elapsedRealtime())
+                }
                 PxcFrame.CMD_HU_TIME_SYNC -> {
                     PxcFrame(PxcFrame.CMD_HU_TIME_SYNC_ACK, TimeAck.ack(frame.payload)).write(out)
                 }
@@ -514,6 +518,7 @@ class MotoLink(
                     replayed = frame != null
                 }
                 if (frame != null) {
+                    recovery.acknowledged(SystemClock.elapsedRealtime())
                     val size = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
                         .putInt(0, frame.size).array()
                     synchronized(out) {
@@ -637,11 +642,17 @@ class MotoLink(
         if (!running.get() || !rearming.compareAndSet(false, true)) return
         thread(name = "pxc-rearm", isDaemon = true) {
             try {
-                val retryDelay = rearmDelay(delayMs)
+                val transportDelay = recovery.nextDelay()
+                if (transportDelay == null) {
+                    log("[PXC] re-arm: $reason; recovery budget exhausted — keeping probe only")
+                    MiniState.setPxc("连续恢复失败，保留探活", Stage.ERROR)
+                    return@thread
+                }
+                val retryDelay = maxOf(rearmDelay(delayMs), transportDelay)
                 val bindFailures = consecutiveBindFailures.get()
                 log(
                     "[PXC] re-arm: $reason; waiting=${retryDelay}ms " +
-                        "bindFailures=$bindFailures",
+                        "bindFailures=$bindFailures transportDelay=$transportDelay",
                 )
                 MiniState.setPxc(
                     if (bindFailures > 0) {
@@ -718,6 +729,7 @@ class MotoLink(
         live.set(0)
         lastBikeAt = 0
         lastActivityAt = 0
+        recovery.beginTransport()
     }
 
     private fun req(out: OutputStream, cmd: Int, body: ByteArray?) {

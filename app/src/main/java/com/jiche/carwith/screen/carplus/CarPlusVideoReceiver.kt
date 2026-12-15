@@ -47,6 +47,7 @@ class CarPlusVideoReceiver(
     private val onSessionEnded: () -> Unit = {},
     private val onAudioPacket: (isTts: Boolean, pcm: ByteArray, sampleRate: Int, channels: Int) -> Unit =
         { _, _, _, _ -> },
+    private val onAudioStopped: (isTts: Boolean, pause: Boolean) -> Unit = { _, _ -> },
 ) {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 1_500
@@ -742,8 +743,9 @@ class CarPlusVideoReceiver(
                 }
             }
         } catch (error: Exception) {
-            if (isCurrent(gen)) log("[CAR+] $label audio channel closed: ${error.message}")
             if (isCurrent(gen)) {
+                log("[CAR+] $label audio channel closed: ${error.message}")
+                onAudioStopped(isTts, true)
                 MiniState.setAudio("$label 音频中断，正在重连", Stage.ERROR)
             }
         } finally {
@@ -951,6 +953,8 @@ class CarPlusVideoReceiver(
     private fun closeSession() {
         generation.incrementAndGet()
         sessionDown.set(true)
+        onAudioStopped(true, false)
+        onAudioStopped(false, true)
         closeSockets()
     }
 

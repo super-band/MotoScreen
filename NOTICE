@@ -149,6 +149,13 @@ CarWithin Android 1.1.0 (AGPL-3.0-only):
 https://github.com/xmz28/CarWithin
 Upstream CarLifeLink includes CarNine-derived code under Apache-2.0.
 
+Audio queueing and transport recovery budget
+
+AudioTrackOutput (queued PCM worker, prebuffer and finish/drain behavior) and
+TransportRecovery (consecutive-failure backoff budget) are adapted from
+CarWithin Android 1.1.3-1.1.5 (AGPL-3.0-only):
+https://github.com/xmz28/CarWithin
+
 --------------------------------------------------------------------------------
 MoreLife update checker (MIT)
 --------------------------------------------------------------------------------

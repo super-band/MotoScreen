@@ -280,6 +280,7 @@ class CarPlusBridgeService : Service() {
             },
             onSessionEnded = {
                 videoLive = false
+                audioPlayer?.endPrompt(true)
                 stopHandlebar()
                 MiniState.update("CarLife 画面中断，正在重连")
                 MiniState.setCar("CarLife 画面中断，自动重连", Stage.ERROR)
@@ -287,6 +288,10 @@ class CarPlusBridgeService : Service() {
             },
             onAudioPacket = { isTts, pcm, rate, channels ->
                 audioPlayer?.write(isTts, pcm, rate, channels)
+            },
+            onAudioStopped = { isTts, pause ->
+                if (isTts && !pause) audioPlayer?.endPrompt(true)
+                else if (pause) audioPlayer?.pause()
             },
         )
     }
